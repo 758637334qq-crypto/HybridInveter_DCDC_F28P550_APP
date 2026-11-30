@@ -39,6 +39,6 @@ void HeatFilm_SetDutyPct(Uint16 pct0to100);
 void HeatFilm_Task(void);
 
 /** EPWM10_ISR：仅按 g_stHeatFilm 翻转 GPIO，不做复位 */
-void HeatFilm_Isr(Uint16 isCharge);
+void HeatFilm_Isr(void);
 
 #endif /* APP_HEAT_FILM_H_ */

@@ -6,10 +6,15 @@
  *   2. 带通滤波器输出 ≈ 纹波本身
  *   3. 原始信号 − 纹波 = 剩下的直流分量（陷波效果）
  *
+ * 两路通道（共用一套 100Hz 系数）：
+ *   - 继电器 VM 电压：电压外环反馈
+ *   - 两桥电流和：下垂用，不按桥拆开
+ *
  * 采样节拍：目标 100us 走一拍陷波运算
  *   - 充电阶段 PWM 周期 TBPRD=1200，累加 5 次 = 6000
  *   - 放电阶段 PWM 周期 TBPRD=1000，累加 6 次 = 6000
  *   - 两种情况都凑到 6000（即 100us）才执行一次
+ *   - 电流和 @ tick3，电压 @ tick4，与外环 tick0 错峰
  *
  * 参数更新：
  *   - 系数计算（含 sin/除法）放在 5ms 后台任务里完成
@@ -20,6 +25,7 @@
 
 /* 把中断函数定位到 RAM 段执行，避免 Flash 等待周期，提高中断实时性 */
 #pragma CODE_SECTION(Notch2f_Isr, ".TI.ramfunc");
+#pragma CODE_SECTION(Notch2f_CurrSumIsr, ".TI.ramfunc");
 
 /* 全局陷波器参数结构体（含两套 bank、当前使用标记、参数值等） */
 ST_NOTCH2F_PARAM g_Notch2f;
@@ -36,11 +42,12 @@ typedef struct
     Uint16  uSeeded; /* 首次初始化标记 */
 } Notch2fChRt_t;
 
-/* 单路通道运行时状态：继电器 VM 母线（控制主反馈，唯一陷波通道）。
- * 桥臂侧 BusVolt1/2 只用于功率；PCS 端改用 100ms 低通，均不再陷波。 */
+/* 两路独立状态：电压反馈一路、两桥电流和一路；系数共用。 */
 static Notch2fChRt_t s_chVmBus;
+static Notch2fChRt_t s_chIbusSum;
 
-static float32 s_f32K;       /* 中断里上一拍用的 k 值，用来检测 k 是否变化 */
+static float32 s_f32KVm;     /* VM 通道上一拍用的 k，用来检测 k 是否变化 */
+static float32 s_f32KIsum;   /* 电流和通道上一拍用的 k */
 
 /* ====================== 后台：计算系数 ======================
  * 后台任务里允许用 sin / 除法这些重运算
@@ -94,7 +101,9 @@ void Notch2f_Init(void)
     /* 全局结构体和通道状态清零 */
     memset((void *)&g_Notch2f, 0, sizeof(g_Notch2f));
     memset((void *)&s_chVmBus, 0, sizeof(s_chVmBus));
-    s_f32K = 0.0f;
+    memset((void *)&s_chIbusSum, 0, sizeof(s_chIbusSum));
+    s_f32KVm = 0.0f;
+    s_f32KIsum = 0.0f;
 
     /* 填入默认工频和默认 k */
     g_Notch2f.f32LineHz = NOTCH2F_LINE_HZ_DEF;
@@ -174,30 +183,42 @@ static inline void Notch2f_Step(Notch2fChRt_t *pCh, float32 fIn, float32 volatil
     *pOut = fIn - 0.5f * (fBandOld + fBandNew);
 }
 
-/* 由EPWM10_ISR统一按10kHz错峰调用；这里仅执行一次陷波（继电器 VM 母线）。 */
+#pragma FUNC_ALWAYS_INLINE(Notch2f_LoadPub);
+static inline volatile ST_NOTCH2F_COEFF *Notch2f_LoadPub(void)
+{
+    return (g_Notch2f.u16Pub == 0U) ? (&g_Notch2f.stBank0) : (&g_Notch2f.stBank1);
+}
+
+/* tick==3：两桥瞬时电流相加后陷 100Hz，结果给下垂。 */
+void Notch2f_CurrSumIsr(void)
+{
+    volatile ST_NOTCH2F_COEFF *pC;
+    float32 fK;
+    float32 fKDelta;
+    float32 fIsum;
+
+    pC = Notch2f_LoadPub();
+    fK = pC->f32K;
+    fKDelta = fK - s_f32KIsum;
+    s_f32KIsum = fK;
+
+    fIsum = stADC.BusCurr1.f32IsrResult + stADC.BusCurr2.f32IsrResult;
+    Notch2f_Step(&s_chIbusSum, fIsum, &stADC.f32BusCurrSumNotch,
+                 pC->f32A, pC->f32B, pC->f32C, pC->f32H, fK, fKDelta);
+}
+
+/* tick==4：继电器 VM 母线陷波（电压环反馈）。 */
 void Notch2f_Isr(void)
 {
     volatile ST_NOTCH2F_COEFF *pC;
     float32 fK;
-    float32 fA;
-    float32 fB;
-    float32 fC;
-    float32 fH;
     float32 fKDelta;
 
-    /* 读出当前"发布中"的那套系数 bank */
-    pC = (g_Notch2f.u16Pub == 0U) ? (&g_Notch2f.stBank0) : (&g_Notch2f.stBank1);
+    pC = Notch2f_LoadPub();
     fK = pC->f32K;
-    fA = pC->f32A;
-    fB = pC->f32B;
-    fC = pC->f32C;
-    fH = pC->f32H;
+    fKDelta = fK - s_f32KVm;
+    s_f32KVm = fK;
 
-    /* 计算 k 的变化量：如果后台刚改过 k，Step 里要补偿 Quad */
-    fKDelta = fK - s_f32K;
-    s_f32K = fK;
-
-    /* 只陷波继电器 VM 这一路（电压环反馈） */
     Notch2f_Step(&s_chVmBus, stADC.VmBusVolt.f32IsrResult, &stADC.VmBusVolt.f32Notch,
-                 fA, fB, fC, fH, fK, fKDelta);
+                 pC->f32A, pC->f32B, pC->f32C, pC->f32H, fK, fKDelta);
 }

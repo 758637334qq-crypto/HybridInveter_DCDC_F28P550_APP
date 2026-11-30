@@ -64,25 +64,30 @@ static void Adc_SetupSoc(volatile struct ADC_REGS *adc,
     }
 }
 
-/** 清零未使用的 SOC（fromSoc…15），避免软跳残留 TRIGSEL 误启动转换 */
-static void Adc_ClearUnusedSoc(volatile struct ADC_REGS *adc, Uint16 fromSoc)
+/**
+ * firstUnusedSoc 为首个未使用的 SOC：保留 SOC0～SOC(firstUnusedSoc-1)，
+ * 清零 SOC(firstUnusedSoc)～SOC15 的配置，使 TRIGSEL=0（仅软件触发），
+ * 避免软跳后残留的硬件触发源误启动转换。
+ */
+static void Adc_ClearUnusedSoc(volatile struct ADC_REGS *adc,
+                               Uint16 firstUnusedSoc)
 {
-    if (fromSoc <=  0U) { adc->ADCSOC0CTL.all  = 0U; }
-    if (fromSoc <=  1U) { adc->ADCSOC1CTL.all  = 0U; }
-    if (fromSoc <=  2U) { adc->ADCSOC2CTL.all  = 0U; }
-    if (fromSoc <=  3U) { adc->ADCSOC3CTL.all  = 0U; }
-    if (fromSoc <=  4U) { adc->ADCSOC4CTL.all  = 0U; }
-    if (fromSoc <=  5U) { adc->ADCSOC5CTL.all  = 0U; }
-    if (fromSoc <=  6U) { adc->ADCSOC6CTL.all  = 0U; }
-    if (fromSoc <=  7U) { adc->ADCSOC7CTL.all  = 0U; }
-    if (fromSoc <=  8U) { adc->ADCSOC8CTL.all  = 0U; }
-    if (fromSoc <=  9U) { adc->ADCSOC9CTL.all  = 0U; }
-    if (fromSoc <= 10U) { adc->ADCSOC10CTL.all = 0U; }
-    if (fromSoc <= 11U) { adc->ADCSOC11CTL.all = 0U; }
-    if (fromSoc <= 12U) { adc->ADCSOC12CTL.all = 0U; }
-    if (fromSoc <= 13U) { adc->ADCSOC13CTL.all = 0U; }
-    if (fromSoc <= 14U) { adc->ADCSOC14CTL.all = 0U; }
-    if (fromSoc <= 15U) { adc->ADCSOC15CTL.all = 0U; }
+    if (firstUnusedSoc <=  0U) { adc->ADCSOC0CTL.all  = 0U; }
+    if (firstUnusedSoc <=  1U) { adc->ADCSOC1CTL.all  = 0U; }
+    if (firstUnusedSoc <=  2U) { adc->ADCSOC2CTL.all  = 0U; }
+    if (firstUnusedSoc <=  3U) { adc->ADCSOC3CTL.all  = 0U; }
+    if (firstUnusedSoc <=  4U) { adc->ADCSOC4CTL.all  = 0U; }
+    if (firstUnusedSoc <=  5U) { adc->ADCSOC5CTL.all  = 0U; }
+    if (firstUnusedSoc <=  6U) { adc->ADCSOC6CTL.all  = 0U; }
+    if (firstUnusedSoc <=  7U) { adc->ADCSOC7CTL.all  = 0U; }
+    if (firstUnusedSoc <=  8U) { adc->ADCSOC8CTL.all  = 0U; }
+    if (firstUnusedSoc <=  9U) { adc->ADCSOC9CTL.all  = 0U; }
+    if (firstUnusedSoc <= 10U) { adc->ADCSOC10CTL.all = 0U; }
+    if (firstUnusedSoc <= 11U) { adc->ADCSOC11CTL.all = 0U; }
+    if (firstUnusedSoc <= 12U) { adc->ADCSOC12CTL.all = 0U; }
+    if (firstUnusedSoc <= 13U) { adc->ADCSOC13CTL.all = 0U; }
+    if (firstUnusedSoc <= 14U) { adc->ADCSOC14CTL.all = 0U; }
+    if (firstUnusedSoc <= 15U) { adc->ADCSOC15CTL.all = 0U; }
 }
 
 void InitChip_AdcRegs(void)

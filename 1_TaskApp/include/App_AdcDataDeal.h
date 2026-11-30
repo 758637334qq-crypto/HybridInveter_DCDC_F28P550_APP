@@ -1,13 +1,13 @@
 /*************************************************************************************************
- * App_AdcDataDeal.h — ADC 应用层：RESULT 别名 + 采样池 + 三档慢滤波系数
+ * App_AdcDataDeal.h — ADC 应用层：RESULT 别名 + 采样池 + 四档慢滤波系数
  *
  * 组成：
  *   1) ADRESULT_*  —— 结果寄存器读值别名，槽号绑定 ConfigChip_AdcInit.h 的 DAB_ADC_*；
  *   2) ST_ADC_POOL —— 统一采样池：ST_DC 采样数据 + ST_ADC_CURR_OFFSET 校准参数；
- *   3) ADC_DAB_FILT_* —— 1ms 三档低通系数（τ=10/100/400ms）。
+ *   3) ADC_DAB_FILT_* —— 1ms 四档低通系数（τ=1/10/100/400ms）。
  *
- * 数据流：SOC 转换 → ISR 读 ADRESULT_*（本拍瞬时）→ 1ms AdcDabFilt1ms（三档滤波）
- *         → Notch2f_Isr（陷波）→ 控制/保护/遥测读取 stADC。
+ * 数据流：SOC 转换 → ISR 读 ADRESULT_*（本拍瞬时）→ 1ms AdcDabFilt1ms（四档滤波）
+ *         → Notch2f_CurrSumIsr / Notch2f_Isr（电流和 / VM 陷波）→ 控制/保护/遥测读 stADC。
  *************************************************************************************************/
 
 #ifndef APP_ADCDATADEAL_H_
@@ -58,6 +58,8 @@
  * 1ms 任务一阶低通：y += NEW * (x - y)（保证稳态直流增益严格为 1）
  * NEW = 1-exp(-Ts/τ)，OLD = 1-NEW，Ts = 1ms
  */
+#define ADC_DAB_FILT_1MS_NEW     (0.63212f)   /* τ=1ms */
+#define ADC_DAB_FILT_1MS_OLD     (0.36788f)
 #define ADC_DAB_FILT_10MS_NEW    (0.09516f)   /* τ=10ms */
 #define ADC_DAB_FILT_10MS_OLD    (0.90484f)
 #define ADC_DAB_FILT_100MS_NEW   (0.009950f)  /* τ=100ms */
@@ -65,18 +67,19 @@
 #define ADC_DAB_FILT_400MS_NEW   (0.002497f)  /* τ=400ms */
 #define ADC_DAB_FILT_400MS_OLD   (0.997503f)
 
-/** 三档一阶低通状态：1ms 任务用同一瞬时值并行推进 */
+/** 四档一阶低通状态：1ms 任务用同一瞬时值并行推进 */
 typedef struct {
+    float32     f32Filt1ms;     /* τ=1ms   → 快观测量；下垂改读 f32BusCurrSumNotch */
     float32     f32Filt10ms;    /* τ=10ms  → 控制内环/快保护 */
     float32     f32Filt100ms;   /* τ=100ms → 均流/慢环 */
     float32     f32Filt400ms;   /* τ=400ms → 遥测/功率估算 */
 } ST_ADC_LPF3;
 
-/** 单路直流量：瞬时（ISR 写）+ 三档低通（1ms 写）+ 陷波（Notch2f 写） */
+/** 单路直流量：瞬时（ISR 写）+ 四档低通（1ms 写）+ 陷波（Notch2f 写） */
 typedef struct
 {
     float32     f32IsrResult;   /* 本拍物理量（已按 RATIO 换算，V 或 A） */
-    ST_ADC_LPF3 Filt;           /* 三档滤波输出：后台任务与慢环/前馈读 */
+    ST_ADC_LPF3 Filt;           /* 四档滤波输出：后台任务与慢环/前馈读 */
     float32     f32Notch;       /* 去二倍频结果，仅供控制环读 */
 } ST_DC;
 
@@ -91,7 +94,7 @@ typedef struct
 /* ---------- 统一 ADC 数据池 ---------- */
 typedef struct
 {
-    /* —— 采样数据：ISR 写瞬时；1ms 写三档滤波；Notch2f 写陷波 —— */
+    /* —— 采样数据：ISR 写瞬时；1ms 写四档滤波；Notch2f 写陷波 —— */
     ST_DC       BusVolt1;       /* ADRESULT_VBUS1_ADC  母线1 */
     ST_DC       BusVolt2;       /* ADRESULT_VBUS2_ADC  母线2 */
     ST_DC       VmBusVolt;      /* ADRESULT_VMBUS_ADC  继电器 VM */
@@ -101,7 +104,8 @@ typedef struct
     ST_DC       BatVolt;        /* ADRESULT_VDC_ADC    电池电压 */
     ST_DC       BatCurr;        /* 低压电流粗估 ibus*vbus/vbat */
 
-    float32     f32BusPowerFilt; /* PCS×|Ibus| 400ms 功率粗估 */
+    float32     f32BusPowerFilt; /* VmBusVolt×|Ibus| 400ms 功率粗估 */
+    float32     f32BusCurrSumNotch; /* 两桥电流和 100Hz 陷波：Notch2f_CurrSumIsr @10kHz 写，下垂读 */
 
     /* —— 校准参数：上电/零流校准写入，ISR 只读 —— */
     ST_ADC_CURR_OFFSET CurrOffset;

@@ -19,6 +19,7 @@
 #define FAULT_VBUS_OV_REC          (490.0f)    /* 母线过压恢复（迟滞 40V） */
 #define FAULT_VBUS_UV              (350.0f)    /* 母线欠压触发：VM < 阈值 */
 #define FAULT_VBUS_SHORT           (50.0f)     /* 短路判据：母线电压跌落门限 */
+#define FAULT_VBUS_SHORT_RAMP_MIN  (80.0f)     /* 斜坡电压给定超过此值才判母线短路 */
 #define FAULT_IBUS_OV              (30.0f)     /* 母线过流触发：|Ibus1+Ibus2| > 阈值 */
 #define FAULT_IBUS_OV_REC          (25.0f)     /* 母线过流恢复（迟滞 5A） */
 #define FAULT_POWER_OV             (4740.0f)   /* 母线功率过限触发（滤波功率，W） */
@@ -119,7 +120,8 @@ typedef enum
 {
     ALM_BIT_LOCK = 0,            /* bit0  重复短路锁定：30s 窗口 3 次短路保护 */
     ALM_BIT_HARDALM,             /* bit1  CMPSS 重复过流锁定：5min 窗口 5 次 */
-    ALM_BIT_OFF_CURR             /* bit2  关断电流异常：停机请求后仍有电流（不自动恢复） */
+    ALM_BIT_OFF_CURR,            /* bit2  关断电流异常：停机请求后仍有电流（不自动恢复） */
+    ALM_BIT_CMPSS_REC_FAIL       /* bit3  满 10s 后 CMPSS 恢复复核未通过，锁存停机 */
 } FaultAlmBit_e;
 
 #define FAULT_MASK(bit)            ((Uint32)1UL << (bit))
@@ -133,6 +135,7 @@ typedef enum
 #define ALM_MASK_LOCK              FAULT_MASK16(ALM_BIT_LOCK)
 #define ALM_MASK_HARDALM           FAULT_MASK16(ALM_BIT_HARDALM)
 #define ALM_MASK_OFF_CURR          FAULT_MASK16(ALM_BIT_OFF_CURR)
+#define ALM_MASK_CMPSS_REC_FAIL    FAULT_MASK16(ALM_BIT_CMPSS_REC_FAIL)
 
 #define CMPSS_OCP_MASK             (FAULT_MASK(FAULT_BIT_CMPSS_IDD1_OCP) | \
                                     FAULT_MASK(FAULT_BIT_CMPSS_IDD2_OCP))
@@ -145,14 +148,13 @@ typedef struct
 {
     Uint32 slow;   /* 慢保护 32 位 */
     Uint16 fast;   /* 快保护 16 位 */
-    Uint16 alm;    /* lock / hardalm / offCurr */
+    Uint16 alm;    /* 任一锁定告警置位都禁止起机 */
 } FaultData_t;
 
 extern volatile FaultData_t stFault;
 
 #define FAULT_ANY()   ((stFault.slow != 0UL) || (stFault.fast != 0U) || \
                        (stFault.alm != 0U))
-                      /* 任一故障字非零（含 lock / hardalm / offCurr） */
 
 /* ==========================================================================
  * §4 对外接口

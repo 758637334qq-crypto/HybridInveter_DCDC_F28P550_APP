@@ -137,15 +137,13 @@ void HeatFilm_Task(void)
 /* =============================================================================================
  * 函数:HeatFilm_Isr   (在控制中断中调用,放 RAM 运行以加快速度、避免 Flash 等待)
  * 作用:软件 PWM 引擎。每次调用 cnt 加 1,按 cnt 与 onTicks 的大小决定 PWM 脚高低
- * 参数:isCharge  非0=充电模式(用 CHG 周期/节拍),0=放电模式(用 DIS 周期/节拍)
+ * 说明:不区分充放电,按实际载波频率(g_u16DabPwmTicks100us)选周期
  * ============================================================================================= */
 #pragma CODE_SECTION(HeatFilm_Isr, ".TI.ramfunc");     // 本函数链接到 RAM 段(必须写在函数定义之前)
-void HeatFilm_Isr(Uint16 isCharge)
+void HeatFilm_Isr(void)
 {
     Uint16 period;                      // 当前载波频率对应的 1kHz 周期节拍数
     Uint16 onTicks;                     // 当前载波频率对应的高电平节拍数
-
-    (void)isCharge;                     // 按实际载波频率（g_u16DabPwmTicks100us）选周期，INIT 默认 50kHz 也保持 1kHz
 
     if (g_stHeatFilm.enable == 0U)      // 未使能:什么都不做,尽快退出(PWM 脚保持关断时的低电平)
     {

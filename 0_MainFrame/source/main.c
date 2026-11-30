@@ -43,7 +43,6 @@ Uint16 u16BootSoftwareSubverison;
 Uint16 u16SoftwareVerison;
 Uint16 u16SoftwareSubverison;
 Uint16 u16HardwareVerison =99;
-volatile Uint16 g_u16WdgHbEpwm = 0U;
 volatile Uint16 g_u16WdgHbTmr2 = 0U;
 
 void Software_Version_Handle(void)
@@ -109,11 +108,10 @@ void main(void)
 	for(;;)
 	{
 		Task_InvokingProcess();		/* TaskOS 五档节拍：100us/1ms/2ms/5ms/50ms */
-		if ((g_u16WdgHbEpwm != 0U) && (g_u16WdgHbTmr2 != 0U))
+		if (g_u16WdgHbTmr2 != 0U)
 		{
-			g_u16WdgHbEpwm = 0U;
 			g_u16WdgHbTmr2 = 0U;
-			SysCtl_serviceWatchdog();	/* EPWM10 + Timer2 双心跳齐全才喂狗，任一停摆则 420ms 复位 */
+			SysCtl_serviceWatchdog();	/* 仅监控 Timer2 100us 节拍心跳（设计前提：EPWM10 常驻不会单独停摆），节拍停摆则 420ms 复位 */
 		}
 	}
 }

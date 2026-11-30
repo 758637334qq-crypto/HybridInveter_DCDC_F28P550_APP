@@ -1,8 +1,8 @@
 /*************************************************************************************************
- * App_AdcDataDeal.c — ADC 采样池 + DAB 直流三档慢滤波
+ * App_AdcDataDeal.c — ADC 采样池 + DAB 直流四档慢滤波
  *
  * 硬件 SOC/双触发/均分在 ConfigChip_AdcInit；RESULT 别名在 App_AdcDataDeal.h（ADRESULT_*）
- * 本文件：池清零 + Task_1ms 三档低通（τ=10/100/400ms）；陷波见 Interrupt_Notch2f
+ * 本文件：池清零 + Task_1ms 四档低通（τ=1/10/100/400ms）；陷波见 Interrupt_Notch2f
  *************************************************************************************************/
 #include "Includes.h"
 #include "App_DabModel.h"   /* DAB_BAT_VOLT_MIN：电池电压合法区间 */
@@ -15,11 +15,13 @@ volatile ST_ADC_POOL stADC;
 
 static Uint16 s_u16BatVoltSeeded;
 
-/* 用瞬时值并行推进三档一阶低通：y += NEW * (x - y)，保证直流增益严格为 1 */
+/* 用瞬时值并行推进四档一阶低通：y += NEW * (x - y)，保证直流增益严格为 1 */
 static inline void AdcLpf3Update(volatile ST_ADC_LPF3 *pFilt, float32 fIn)
 {
     float32 y;
 
+    y = pFilt->f32Filt1ms;
+    pFilt->f32Filt1ms   = y + ADC_DAB_FILT_1MS_NEW   * (fIn - y);
     y = pFilt->f32Filt10ms;
     pFilt->f32Filt10ms  = y + ADC_DAB_FILT_10MS_NEW  * (fIn - y);
     y = pFilt->f32Filt100ms;
@@ -76,7 +78,7 @@ void Adc_CalibCurrZero(void)
 }
 
 /**
- * 1ms：对各 DAB 直流通道并行更新 10ms / 100ms / 400ms 三档低通
+ * 1ms：对各 DAB 直流通道并行更新 1ms / 10ms / 100ms / 400ms 四档低通
  */
 void AdcDabFilt1ms(void)
 {
@@ -98,10 +100,11 @@ void AdcDabFilt1ms(void)
     {
         const float32 f32BatVolt = (stADC.BatVolt.f32IsrResult > 0.0f) ? stADC.BatVolt.f32IsrResult : 0.0f;
 
-        /* 电池电压三档滤波首拍直接用实测值播种，消除上电从 0V 爬升；
+        /* 电池电压四档滤波首拍直接用实测值播种，消除上电从 0V 爬升；
          * 不做下限 30V 钳位，保留真实欠压/断线值供下游 10ms 快拦截与 100ms 慢保护判定。 */
         if (s_u16BatVoltSeeded == 0U)
         {
+            stADC.BatVolt.Filt.f32Filt1ms   = f32BatVolt;
             stADC.BatVolt.Filt.f32Filt10ms  = f32BatVolt;
             stADC.BatVolt.Filt.f32Filt100ms = f32BatVolt;
             stADC.BatVolt.Filt.f32Filt400ms = f32BatVolt;

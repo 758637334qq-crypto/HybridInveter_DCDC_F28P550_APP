@@ -61,7 +61,12 @@ FaultCnt_t           stFaultCnt;
  * ========================================================================== */
 
 /**
- * @brief 浮点绝对值（三目写法在任何优化级别均只生成内联指令）
+ * @brief 浮点绝对值：负的变正，正的原样返回。
+ * @note  什么时候调：本文件里所有“只要幅度、不看方向”的判据都先过它。
+ * @param x 要取绝对值的量，单位跟调用者一致（V 或 A）。
+ * @return |x|，一定 >= 0，单位不变。
+ * @note  故意不用库函数：三目写法在三个优化级别下都只生成 1 条内联指令，
+ *        不会退化成函数调用，ISR 里不掉拍。
  */
 #pragma CODE_SECTION(Fault_Abs, ".TI.ramfunc");
 static inline float Fault_Abs(float x)
@@ -70,8 +75,20 @@ static inline float Fault_Abs(float x)
 }
 
 /**
- * @brief 连续 N 拍确认（ISR / 5ms 共用）
- * @return 1 = 已连续满足 u16N 拍
+ * @brief 连续 N 拍确认：条件连续成立就加拍，条件一断立刻清零。
+ * @note  什么时候调：ISR 里每拍一次，或 5ms 任务里每 5ms 一次，两边共用同一套写法。
+ * @param pu16Cnt 调用者自己的计数器地址，必须是常驻变量（不能传函数局部变量，
+ *                函数返回后它就没地方住，计数会乱）。不满足时函数清 0，
+ *                满足时 +1，加到 u16N 就不再涨。
+ * @param u16Hit  这一拍条件成不成立，只传 0 或 1；传 0 等于“条件断了”，
+ *                计数立刻清零，从头再数。
+ * @param u16N    要连续数满多少拍才算确认，最小 1；3 就是“连续 3 拍都成立”。
+ * @return 0 = 还没数满（或这一拍就不成立），调用者这时不要动作；
+ *         1 = 已经连续数满 u16N 拍，调用者可以置故障位。
+ * @note  用法：
+ *        if (Fault_Confirm(&stFaultCnt.run.fastOvHit, hit, 3U) != 0U) { 置位 }
+ * @note  参数带 volatile 不能去掉：一边 ISR 写、一边 5ms 读，
+ *        去掉后编译器可能把它优化进寄存器，计数就不涨了。
  */
 #pragma CODE_SECTION(Fault_Confirm, ".TI.ramfunc");
 static inline Uint16 Fault_Confirm(volatile Uint16 *pu16Cnt, Uint16 u16Hit, Uint16 u16N)
@@ -89,8 +106,17 @@ static inline Uint16 Fault_Confirm(volatile Uint16 *pu16Cnt, Uint16 u16Hit, Uint
 }
 
 /**
- * @brief 两通道电流不平衡判据（ISR 触发与 5ms 恢复共用）
- *        |I0+I1| > FAULT_CH_IMB_A 且 |I0-I1| > max(FAULT_CH_IMB_A, 0.3×|I0+I1|)
+ * @brief 两通道电流“不平衡”判据：总电流够大、且两路差得太多，才算不平衡。
+ * @note  什么时候调：ISR 每拍一次（快保护触发）；5ms 恢复时用返回值判断
+ *        “已经平衡了吗”（返回 0 才算回到安全区）。
+ * @param i0 通道 0 电流，单位 A；ISR 里传瞬时值，5ms 恢复里传 10ms 滤波值。
+ * @param i1 通道 1 电流，单位 A，同上。
+ * @return 1 = 判为不平衡；0 = 正常（总电流小，或两路差值在允许范围内）。
+ * @note  判据：先看总电流 |i0+i1| 是否大于 FAULT_CH_IMB_A，
+ *        再看差值 |i0-i1| 是否大于 max(FAULT_CH_IMB_A, 0.3×|i0+i1|)。
+ *        两个门槛见 App_Fault.h 的 FAULT_CH_IMB_A / FAULT_CH_IMB_RATIO。
+ * @note  为什么要先看总电流：总电流很小时两路差一点也算平衡，
+ *        否则零点漂移就能报不平衡。
  */
 #pragma CODE_SECTION(Fault_ImbHit, ".TI.ramfunc");
 static inline Uint16 Fault_ImbHit(float i0, float i1)
@@ -108,9 +134,19 @@ static inline Uint16 Fault_ImbHit(float i0, float i1)
 }
 
 /**
- * @brief 快保护（ISR）：只置位不恢复；母线过压只看继电器 VM 瞬时值（入参由 ISR 传
- *        VmBusVolt.f32IsrResult）；5ms 恢复用同一通道的 10ms 滤波值；开路测试不屏蔽。
- *        依赖 C28x 对 16 位全局字的 OR/AND 单指令原子读改写与 5ms 恢复共享 stFault.fast。
+ * @brief 快保护（ISR）：每拍扫 4 个条件，连续满足就置 stFault.fast 对应位；只置位不恢复。
+ * @note  什么时候调：DAB 的 PWM 中断服务函数里，每拍一次，是最热的一条路径。
+ * @param f32BusCurr0 通道 0 母线电流，单位 A，传 ISR 刚采到的瞬时值。
+ * @param f32BusCurr1 通道 1 母线电流，单位 A，同上。
+ * @param f32Vbus 输出母线电压，单位 V，传继电器 VM 的瞬时值 VmBusVolt.f32IsrResult；
+ *        不能传 10ms 滤波值——滤波慢，快保护会迟十毫秒才动。
+ * @return 无。
+ * @note  四个条件与拍数：过压 3 拍、过流 3 拍（FAULT_FAST_OV_N / FAULT_FAST_OC_N），
+ *        不平衡 300 拍（FAULT_FAST_IMB_N，防瞬态误锁）。
+ * @note  恢复不在这里做，在 5ms 的 Fault_FastRecover5ms()：ISR 只管“出事立刻记下”。
+ * @note  和 5ms 任务共用 stFault.fast，靠 C28x 对 16 位字的单指令读改写才不用加锁，
+ *        所以这里不能写“先读出来、改完再写回”。
+ * @note  开路测试期间不屏蔽，照样判。
  */
 #pragma CODE_SECTION(Fault_FastProtect, ".TI.ramfunc");
 void Fault_FastProtect(float f32BusCurr0, float f32BusCurr1,float f32Vbus)
@@ -151,8 +187,13 @@ void Fault_FastProtect(float f32BusCurr0, float f32BusCurr1,float f32Vbus)
  * ========================================================================== */
 
 /**
- * @brief 判断是否处于“工作正常、实际可发波”（仅母线欠压使用）
- * @return 1 = 闭环且该向未禁，且充电侧 ISR 确认有脉冲能力；0 = 未发波
+ * @brief 判断当前是不是“真的在发波”（只有母线欠压这一条用它）。
+ * @note  什么时候调：5ms 的 Fault_SlowProtect5ms() 里，作为母线欠压判据的前置条件。
+ * @param 无。
+ * @return 1 = 状态机在 RAMP_CLOSE 或 RUN、该方向没被禁；充电向还要求充电 ISR
+ *         确认有脉冲能力。0 = 没在发波，这时不要报母线欠压。
+ * @note  为什么要这道门：停机时母线电压本来就低，不判“到底在不在发波”，
+ *        就会把正常停机报成母线欠压。
  */
 static Uint16 Fault_PwmOn(void)
 {
@@ -180,8 +221,20 @@ static Uint16 Fault_PwmOn(void)
  * ========================================================================== */
 
 /**
- * @brief 迟滞置位/清除（单计数器异或翻转）：
- *        未置位时 hit 连续 tripN 拍置位；已置位时 !hit && recHit 连续 recN 拍清位。
+ * @brief 迟滞置位/清除：没置位时连续 tripN 拍条件成立就置位；
+ *        已置位时连续 recN 拍恢复条件成立才清位。
+ * @note  什么时候调：5ms 慢保护每一路各调一次（母线过压/过流/功率/欠压/短路/通讯）。
+ * @param pu16Cnt 这一路自己的去抖计数器地址，必须常驻；置位和清位共用这一个计数器。
+ * @param u16Bit  slow 里的位号（FAULT_BIT_*），用来查这一位现在是置着还是没置。
+ * @param u16Hit  这一拍的置位条件成不成立（0/1），只在不置位时才用它数拍。
+ * @param u16TripN 置位要连续多少拍，例如 FAULT_N_VBUS_OV。
+ * @param u16RecHit 这一拍的恢复条件成不成立（0/1），只在已置位时才用它。
+ * @param u16RecN 恢复要连续多少拍，例如 FAULT_N_VBUS_OV_REC。
+ * @return 无。
+ * @note  一个计数器两用：没置位时数“满足了几拍”，已置位时数“恢复了几拍”，
+ *        靠 u16Set 切换门槛，省一半 RAM。
+ * @note  置位/清位用异或写回（stFault.slow ^= u32Mask）：同一位连按两次会翻回来，
+ *        所以只在计数刚好满拍那一拍执行一次。
  */
 static void Fault_Level(Uint16 *pu16Cnt, Uint16 u16Bit,
                         Uint16 u16Hit, Uint16 u16TripN,
@@ -204,7 +257,17 @@ static void Fault_Level(Uint16 *pu16Cnt, Uint16 u16Bit,
 }
 
 /**
- * @brief 固定窗口重复触发锁定：上升沿计次，达 hitMax 立即置 alm；窗口到期未满则清零重来。
+ * @brief 固定窗口重复触发锁定：窗口内上升沿攒够 hitMax 次就置 alm，并重新开窗。
+ * @note  什么时候调：5ms 主流程里，短路和 CMPSS 过流各用一份
+ *        （短路 30s 窗口 3 次，CMPSS 5min 窗口 5 次）。
+ * @param pLock 这一组自己的计数和窗口（hits 攒次数，win 记窗口走了多少拍），必须常驻。
+ * @param u16Rising 只在“这一拍刚从没故障变成有故障”时传 1；一直高电平不重复计数。
+ * @param u16HitMax 窗口内够几次才锁定，例如 FAULT_N_SHORT_LOCK_HIT。
+ * @param u16WinMax 窗口多长（单位 5ms 拍），例如 6000 就是 30 秒。
+ * @param u16AlmMask 锁定后要置的 alm 位，例如 ALM_MASK_LOCK。
+ * @return 无。
+ * @note  两个上限都必须能装进 Uint16；头文件里有编译期断言卡着，别改成更大的窗口。
+ * @note  窗口到期还没攒够就清零重来：慢慢地撞三次不会锁，短时间内连撞三次才锁。
  */
 static void Fault_RetryLockTick(RetryLock_t *pLock, Uint16 u16Rising,
                                 Uint16 u16HitMax, Uint16 u16WinMax,
@@ -229,7 +292,16 @@ static void Fault_RetryLockTick(RetryLock_t *pLock, Uint16 u16Rising,
 }
 
 /**
- * @brief 通用"连续 N 拍满足才恢复"计数（快保护 / CMPSS 恢复共用）
+ * @brief 通用“连续 N 拍安全才允许恢复”计数：快保护和 CMPSS 恢复共用。
+ * @note  什么时候调：5ms 恢复里；本函数只回答“现在能不能清位”，清不清由调用者决定。
+ * @param pu16Cnt 这一位的恢复计数器地址，必须常驻。
+ * @param u16BitSet 这一位现在还置着吗（0/1）；没置位就不用数，直接返回 0。
+ * @param u16Ok 实测是否已经回到恢复门槛以内（0/1）；0 表示还在故障区，计数清零。
+ * @param u16RecN 要连续数满多少拍，例如 FAULT_FAST_REC_N=1000 就是 1000×5ms=5 秒。
+ * @return 1 = 可以清位了（函数内部已把计数清 0，下次从 0 重新数）；
+ *         0 = 继续等。
+ * @note  u16BitSet 和 u16Ok 必须同时为 1 才计数：故障位还置着、但实测已经安全，
+ *        才叫“正在恢复”。
  */
 static Uint16 Fault_RecCntTick(volatile Uint16 *pu16Cnt, Uint16 u16BitSet,
                                Uint16 u16Ok, Uint16 u16RecN)
@@ -247,8 +319,18 @@ static Uint16 Fault_RecCntTick(volatile Uint16 *pu16Cnt, Uint16 u16BitSet,
  * ========================================================================== */
 
 /**
- * @brief 慢保护（5ms 拍，基于 10ms/100ms 滤波值）
- *        顺序敏感：④ 母线欠压依赖前序故障字的最终态。
+ * @brief 5ms 慢保护：用 10ms/100ms 滤波值判 7 类故障
+ *        （电池欠压、母线过压/过流/欠压、功率、短路、通讯、关断残留电流）。
+ * @note  什么时候调：只由 Fault_Detect5ms() 调，内部顺序不能换。
+ * @param f32Vbus 输出母线电压，单位 V，传 10ms 滤波值。
+ * @param f32I0 通道 0 母线电流，单位 A，传 10ms 滤波值。
+ * @param f32I1 通道 1 母线电流，单位 A，同上。
+ * @param u16OpenTest 是不是开路测试模式（0/1）；测试期间旁路电池欠压、通讯、
+ *        软起超时这些“非过类”故障。
+ * @return 无。
+ * @note  顺序敏感：④ 母线欠压要读前面几路的最终态（u16OtherFault），
+ *        所以必须排在过压/过流/功率之后；改了顺序，欠压的判定结果就变了。
+ * @note  ⑦ 通讯超时用的命令空闲时长是 UartProto_CmdIdleMs()，不是本函数的入参。
  */
 static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16 u16OpenTest)
 {
@@ -258,6 +340,7 @@ static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16
     float  f32Lim      = __fmin(__fmax(Fault_Abs(Bus.f32Ref) - 2.0f, FAULT_I_SHORT_LO),
                                 FAULT_I_SHORT_HI);
     Uint16 u16ShortHit = (Uint16)((SM_IsClosedLoopActive() != 0U) &&
+                                  (Ramp.v > FAULT_VBUS_SHORT_RAMP_MIN) &&
                                   (f32Iabs >= f32Lim) && (f32Vbus < FAULT_VBUS_SHORT));
     Uint16 u16OtherFault;
     Uint32 u32IdleMs   = UartProto_CmdIdleMs();
@@ -300,7 +383,7 @@ static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16
                 (Uint16)(u16OtherFault == 0U),
                 FAULT_N_VBUS_UV_REC);
 
-    /* ⑤ 母线短路（仅闭环态判据，防停机 0V 下零漂误报） */
+    /* ⑤ 闭环运行且斜坡电压给定超过 80V（FAULT_VBUS_SHORT_RAMP_MIN）后才判母线短路，防刚起机误报。 */
     Fault_Level(&stFaultCnt.run.busShort, FAULT_BIT_SHORT,
                 u16ShortHit, FAULT_N_SHORT,
                 (Uint16)(u16ShortHit == 0U), FAULT_N_SHORT_REC);
@@ -327,7 +410,17 @@ static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16
  * ========================================================================== */
 
 /**
- * @brief 单路 CMPSS soft 位恢复：条件连续 10s → 先清本路硬件锁存并复核实时状态，确认归 0 才清软件位
+ * @brief 单路 CMPSS 跳闸的恢复：安全连续 10s，先清本路硬件锁存、
+ *        再读回确认真的没了，才清软件故障位。复核失败就锁定停机，等清故障。
+ * @note  什么时候调：只由 Fault_CmpssSrc5ms() 调，母线过压 / 通道 0 / 通道 1 各一次。
+ * @param u32Bit 要恢复的那一位 slow 掩码，例如 FAULT_MASK(FAULT_BIT_CMPSS_IDD1_OCP)。
+ * @param u16Ok 这一路实测是否回到安全区（0/1）。
+ * @param pu16Rec 这一路自己的恢复计数器地址，必须常驻。
+ * @param u16LatchSrc 这一路对应的 CMPSS 锁存源位图，可以是几个源相“或”
+ *        （例如 IDD1 的正向和负向共用一个软件位）。
+ * @return 无。
+ * @note  顺序不能反：必须先清硬件锁存、再读回 DabCmpss_ReadTripSrc()，
+ *        读回还是 0 才清软件位；否则硬件还在跳，软件位清了就是假恢复。
  */
 static void Fault_CmpssRecTick(Uint32 u32Bit, Uint16 u16Ok, Uint16 *pu16Rec,
                                Uint16 u16LatchSrc)
@@ -341,11 +434,21 @@ static void Fault_CmpssRecTick(Uint32 u32Bit, Uint16 u16Ok, Uint16 *pu16Rec,
         {
             stFault.slow &= ~u32Bit;
         }
+        else
+        {
+            stFault.alm |= ALM_MASK_CMPSS_REC_FAIL;
+        }
     }
 }
 
 /**
- * @brief 按 CMPSS 源位图置 slow.cmpss*（5ms 登记与起机复核共用）
+ * @brief 把 CMPSS 的“哪几路跳了”位图，翻译成 stFault.slow 里对应的故障位。
+ * @note  什么时候调：5ms 登记故障（Fault_CmpssSrc5ms）和起机前复核
+ *        （Fault_PreStartHwOk）两处共用。
+ * @param u16Src DabCmpss_ReadTripSrc() 读到的位图，一位一路，见 DAB_CMPSS_SRC_*。
+ * @return 把 u16Src 原样返回，不是“成功/失败”；只是为了调用者能写成一行。
+ * @note  别把返回值当检测结果用：它只表示“当时传进来的位图”。
+ * @note  用法：if (Fault_CmpssApplySrc(DabCmpss_ReadTripSrc()) == 0U) { 可以清 OST }
  */
 static Uint16 Fault_CmpssApplySrc(Uint16 u16Src)
 {
@@ -365,7 +468,13 @@ static Uint16 Fault_CmpssApplySrc(Uint16 u16Src)
 }
 
 /**
- * @brief CMPSS → slow.cmpss*；按跳闸源分路恢复（V / I0 / I1），满 10s 清位
+ * @brief CMPSS 跳闸登记 + 三路分头恢复：母线过压、通道 0、通道 1，各路满 10s 才清位。
+ * @note  什么时候调：Fault_Detect5ms() 每 5ms 一次，排在慢保护之前。
+ * @param f32Vbus 输出母线电压，单位 V，10ms 滤波值，用来判母线过压这一路回没回安全区。
+ * @param f32I0 通道 0 电流，单位 A，判恢复时取绝对值。
+ * @param f32I1 通道 1 电流，单位 A，同上。
+ * @return 无。
+ * @note  登记用的是实时位图：就算 ISR 那边没来得及记，只要硬件锁存还在，这里会补登记。
  */
 static void Fault_CmpssSrc5ms(float f32Vbus, float f32I0, float f32I1)
 {
@@ -386,8 +495,12 @@ static void Fault_CmpssSrc5ms(float f32Vbus, float f32I0, float f32I1)
 }
 
 /**
- * @brief 清全部故障字、全部计数（含 run 与 retry）及 CMPSS 滤波锁存；
- *        不清 ePWM OST（硬封波留到起机提交）。
+ * @brief 清全部故障字、全部计数（run + retry + 快保护恢复计数）和 CMPSS 滤波锁存。
+ * @note  什么时候调：上电 Fault_Init()，以及 INIT 态收到“清故障”命令时。
+ * @param 无。
+ * @return 无。
+ * @note  不动 ePWM 的 OST（硬封波）：封波留到起机流程里解除。
+ *        这里顺手解了，会出现“命令还没到、PWM 先放出来”。
  */
 static void Fault_ClearAll(void)
 {
@@ -397,7 +510,12 @@ static void Fault_ClearAll(void)
 }
 
 /**
- * @brief 开路测试门控：屏蔽非过类故障并清计数，保留过压/过流/功率/CMPSS/短路/锁定。
+ * @brief 开路测试门控：测试期间屏蔽“非过类”故障，并清掉对应计数。
+ * @note  什么时候调：Fault_Detect5ms() 开头，排在整条 5ms 流程之前。
+ * @param u16OpenTest 是不是开路测试模式（0/1）；传 0 直接返回，什么都不做。
+ * @return 无。
+ * @note  保留的是“真会炸”的：母线过压/过流、功率过限、CMPSS、短路、锁定；
+ *        屏蔽的是测试时本来就不成立的：母线欠压、电池欠压、继电器、通讯、软起超时。
  */
 static void Fault_OpenTestGate5ms(Uint16 u16OpenTest)
 {
@@ -420,8 +538,13 @@ static void Fault_OpenTestGate5ms(Uint16 u16OpenTest)
 }
 
 /**
- * @brief 清故障命令：非 INIT 态保留命令位等待，进入 INIT 后清全部故障并清命令位。
- *        不与开关机/重启命令耦合；ePWM OST 留到起机流程解除。
+ * @brief 清故障命令处理：只有进到 INIT 态才真正清，其它态把命令留着等。
+ * @note  什么时候调：Fault_Detect5ms() 每 5ms 一次，排在 CMPSS 登记之后、慢保护之前。
+ * @param 无（命令位读 CfgParam.SysCmd.bit.clearfaultcmd，状态读 RunState.state）。
+ * @return 无。
+ * @note  逻辑：命令没置 → 直接返回；命令置了但不在 INIT → 也返回，命令位留着，
+ *        等状态机走到 INIT 再清，避免带载清故障。
+ * @note  清完会把命令位自己清 0，防止下次又清一遍。
  */
 static void Fault_ClearCmd5ms(void)
 {
@@ -436,8 +559,13 @@ static void Fault_ClearCmd5ms(void)
 }
 
 /**
- * @brief 清 OST 直前复核 CMPSS（须紧挨 DAB_PWM_Start，勿提前到装载前）
- * @return 1 = 可 TZCLR.OST；0 = 有硬件锁存，已置 slow，调用方不得解 OST
+ * @brief 清 OST 之前的最后一道复核：CMPSS 硬件锁存还有没有。
+ * @note  什么时候调：起机流程里，必须紧挨 DAB_PWM_Start()，不能提前到装载参数之前。
+ * @param 无。
+ * @return 1 = 硬件锁存已清干净，可以 TZCLR.OST 放波；
+ *         0 = 还有锁存（已置 slow），调用方不得解 OST。
+ * @note  为什么必须紧挨着：中间只要有时间差，硬件可能又跳一次，
+ *        前面复核的结果就过期了。
  */
 Uint16 Fault_PreStartHwOk(void)
 {
@@ -449,7 +577,15 @@ Uint16 Fault_PreStartHwOk(void)
  * ========================================================================== */
 
 /**
- * @brief 快保护恢复（5ms；各位独立，连续 FAULT_FAST_REC_N 拍安全才清位）
+ * @brief 快保护恢复（5ms 任务级）：4 位各自独立，哪位连续安全 1000 拍就清哪位。
+ * @note  什么时候调：Fault_Detect5ms() 最后一步；ISR 只置位，恢复全在这里做。
+ * @param f32Vbus 输出母线电压，单位 V，10ms 滤波值（恢复看均值，不看瞬时）。
+ * @param f32I0 通道 0 电流，单位 A，10ms 滤波值。
+ * @param f32I1 通道 1 电流，单位 A，同上。
+ * @return 无。
+ * @note  先一次性算出 u16OkMask（这一拍哪几位已经安全），再按位循环数拍；
+ *        没安全的位 u16Ok=0，它的恢复计数会被清零，等于重新计时。
+ * @note  1000 拍 × 5ms = 5 秒，是防“连撞不停”的抑制，不是故障判据本身。
  */
 static void Fault_FastRecover5ms(float f32Vbus, float f32I0, float f32I1)
 {
@@ -479,7 +615,12 @@ static void Fault_FastRecover5ms(float f32Vbus, float f32I0, float f32I1)
  * ========================================================================== */
 
 /**
- * @brief 故障模块初始化（仅上电调用一次）
+ * @brief 故障模块上电初始化，整个程序只调一次。
+ * @note  什么时候调：main() 初始化阶段，在起机流程之前。
+ * @param 无。
+ * @return 无。
+ * @note  里面就是 Fault_ClearAll()：清故障字和计数、清 CMPSS 锁存；
+ *        ePWM 的 OST 硬封波保持不动，留到起机再解。
  */
 void Fault_Init(void)
 {
@@ -487,19 +628,37 @@ void Fault_Init(void)
     Fault_ClearAll();
 }
 
-/** @brief 置位继电器故障位（slow.relay） */
+/**
+ * @brief 置继电器异常位（slow.relay）。
+ * @note  什么时候调：外部模块上报继电器异常时；本函数不判断条件，谁调谁负责。
+ * @param 无。
+ * @return 无。
+ * @note  要解除用 Fault_ClearRelay()，别在别处直接改 stFault.slow。
+ */
 void Fault_SetRelay(void)
 {
     stFault.slow |= FAULT_MASK(FAULT_BIT_RELAY);
 }
 
-/** @brief 清除继电器故障位（slow.relay） */
+/**
+ * @brief 清继电器异常位（slow.relay）。
+ * @note  什么时候调：继电器自检恢复正常时，和 Fault_SetRelay() 成对用。
+ * @param 无。
+ * @return 无。
+ */
 void Fault_ClearRelay(void)
 {
     stFault.slow &= ~FAULT_MASK(FAULT_BIT_RELAY);
 }
 
-/** @brief 置位软起超时（由 SM_SoftStartTick5ms 调用；开路测试期间旁路） */
+/**
+ * @brief 置软起超时位（slow.soft_to）。
+ * @note  什么时候调：SM_SoftStartTick5ms() 在本态数满 10000×5ms=50s 还没收敛时。
+ * @param 无。
+ * @return 无。
+ * @note  开路测试期间直接不置位（FAULT_OPEN_TEST()）：测试本来就是空载慢慢升压，
+ *        按正常软起时间去卡它只会误报。
+ */
 void Fault_SetSoftTo(void)
 {
     if (!FAULT_OPEN_TEST())
@@ -508,14 +667,26 @@ void Fault_SetSoftTo(void)
     }
 }
 
-/** @brief 清除软起超时位 */
+/**
+ * @brief 清软起超时位。
+ * @note  什么时候调：状态机切到新状态时（本态计时重新开始）。
+ * @param 无。
+ * @return 无。
+ */
 void Fault_ClearSoftTo(void)
 {
     stFault.slow &= ~FAULT_MASK(FAULT_BIT_SOFT_TO);
 }
 
 /**
- * @brief 5ms 故障主流程（顺序敏感，见说明文档 §2.2；软起计时在 SM）
+ * @brief 5ms 故障主流程：门控 → 清故障命令 → CMPSS 登记/恢复 → 慢保护
+ *        → 重复触发锁定 → 快保护恢复。
+ * @note  什么时候调：5ms 周期任务里固定每 5ms 一次（本文件所有“拍数”都以它为基准）。
+ * @param 无；电压电流自己从 stADC 的 10ms 滤波值取。
+ * @return 无。
+ * @note  顺序敏感：门控必须最前（否则测试期间会误报）；快保护恢复必须最后
+ *        （它要读前面判完的最终故障位）。
+ * @note  本模块是检测层：只置位/清位，不改状态机、不写 RunState。
  */
 void Fault_Detect5ms(void)
 {

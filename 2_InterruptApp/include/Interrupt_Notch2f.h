@@ -1,8 +1,8 @@
 /*************************************************************************************************
  * Interrupt_Notch2f.h — 二倍工频限波器（陷波器）
  *
- * 干什么：母线电压上叠着 100Hz 纹波（工频 50Hz 的两倍）。本模块先估出这坨
- *         100Hz，再从采样里减掉，得到相对干净的直流，给能量环用。
+ * 干什么：母线电压、两桥电流和上叠着 100Hz 纹波（工频 50Hz 的两倍）。本模块先估出这坨
+ *         100Hz，再从采样里减掉，得到相对干净的直流。
  *
  * 怎么用：平时只改两个数即可（5ms 任务会自动重算系数）
  *         g_Notch2f.f32LineHz = 50;   // 电网频率，中国 50、美国 60；内部会陷 2 倍频
@@ -11,12 +11,12 @@
  * 谁何时调：
  *   Notch2f_Init()           — 上电、开中断前调一次
  *   Notch2f_ParamUpdate5ms() — 后台 5ms 调；参数没变就立刻返回
- *   Notch2f_Isr() — 由PWM ISR统一按10kHz错峰调用，仅执行一次计算
- *                              u16OuterTick≠0 表示本拍刚算完电压外环，陷波顺延一拍
+ *   Notch2f_CurrSumIsr()     — PWM ISR @ u16Tick==3：两桥电流和 → stADC.f32BusCurrSumNotch
+ *   Notch2f_Isr()            — PWM ISR @ u16Tick==4：继电器 VM → stADC.VmBusVolt.f32Notch
  *
  * 时基：固定 100us（10kHz），和能量外环同频但**不同拍**。充电 5 个 PWM、放电
  *       6 个 PWM 凑满同一门槛，所以充放共用一套系数，换向不用换表。
- *       外环那拍只累加不运算，把两坨浮点错开到相邻中断，避免 CPU 峰值叠加。
+ *       外环 tick0、电流和陷波 tick3、电压陷波 tick4，三坨浮点错开，避免 CPU 峰值叠加。
  *************************************************************************************************/
 #ifndef INCLUDE_ISR_NOTCH2F_H
 #define INCLUDE_ISR_NOTCH2F_H
@@ -57,6 +57,7 @@ extern ST_NOTCH2F_PARAM g_Notch2f;
 
 extern void Notch2f_Init(void);
 extern void Notch2f_ParamUpdate5ms(void);
-extern void Notch2f_Isr(void); /* 结果写入各通道 stADC.*.f32Notch */
+extern void Notch2f_CurrSumIsr(void); /* 两桥电流和 → stADC.f32BusCurrSumNotch */
+extern void Notch2f_Isr(void);        /* 继电器 VM → stADC.VmBusVolt.f32Notch */
 
 #endif /* INCLUDE_INTERRUPT_NOTCH2F_H */

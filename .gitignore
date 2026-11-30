@@ -1,0 +1,35 @@
+# --- CCS / TI 编译目录与中间文件 ---
+Debug/
+Release/
+*.obj
+*.o
+*.d
+*.ppo
+*.pp
+*.lst
+*.bak
+*.tmp
+*_linkInfo.xml
+*.lnkInfo.xml
+
+# --- 误提交的临时大文件（曾约 135MB asar/bin）---
+.tmp2/
+.tmp_ad/
+.tmp*/
+
+# --- 第三方工具二进制（本机自备）---
+outbin/SREC/*.exe
+outbin/hex_converter.exe
+
+# --- IDE / Cursor ---
+.cursor/_ab_diff/
+.vs/
+*.suo
+*.user
+*.opensdf
+*.sdf
+
+# --- 系统杂物 ---
+Thumbs.db
+Desktop.ini
+.DS_Store

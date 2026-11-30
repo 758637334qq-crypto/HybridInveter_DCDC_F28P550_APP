@@ -982,31 +982,36 @@ static inline Uint16 Dab_Pwm_ChgUpdate(volatile struct EPWM_REGS *pstP1,
     u16S5S8ActTmp = ((u16S1S4ActTmp == AQ_SET) && (f32S3SrDuty >= DAB_DUTY_MIN)) ?
                     AQ_SET : AQ_NO_ACTION;
 
-    pstP1->CMPA.bit.CMPA = u16S1TopCmpTmp;     /* S1 */
-    pstP2->CMPA.bit.CMPA = u16S3TopNegCmpTmp;  /* S3 */
-    pstP2->CMPB.bit.CMPB = u16S4LowCmpTmp;     /* S4 */
-    pstP1->CMPB.bit.CMPB = u16S2LowNegCmpTmp;  /* S2 */
-    pstP3->CMPA.bit.CMPA = u16S5S8SrCmpTmp;    /* S5 */
-    pstP4->CMPB.bit.CMPB = u16S5S8SrCmpTmp;    /* S8 */
-    pstP3->CMPB.bit.CMPB = u16S6S7SrNegCmpTmp; /* S6 */
-    pstP4->CMPA.bit.CMPA = u16S6S7SrNegCmpTmp; /* S7 */
+    /* HV：S1/S4 正半周 CMP；S2/S3 负半周镜像 CMP */
+    pstP1->CMPA.bit.CMPA = u16S1TopCmpTmp;     /* S1 正半周 */
+    pstP2->CMPB.bit.CMPB = u16S4LowCmpTmp;     /* S4 正半周 */
+    pstP1->CMPB.bit.CMPB = u16S2LowNegCmpTmp;  /* S2 负半周 = TBPRD−S4 */
+    pstP2->CMPA.bit.CMPA = u16S3TopNegCmpTmp;  /* S3 负半周 = TBPRD−S1 */
+    /* LV/SR 对角：S5=S8 共用正 CMP；S6=S7 共用镜像 CMP（不是 S7 跟 S5） */
+    pstP3->CMPA.bit.CMPA = u16S5S8SrCmpTmp;    /* S5 正半周 SR */
+    pstP4->CMPB.bit.CMPB = u16S5S8SrCmpTmp;    /* S8 同 S5 */
+    pstP3->CMPB.bit.CMPB = u16S6S7SrNegCmpTmp; /* S6 负半周 = TBPRD−S5 */
+    pstP4->CMPA.bit.CMPA = u16S6S7SrNegCmpTmp; /* S7 同 S6（≠S5/S8） */
 
     /* 每组动作值只跟自己上次写入的值比：相同就不写，翻转才重写这一组 4 个 AQ 位 */
     if (u16S1S4ActTmp != pstAqLast->bit.u16S1S4Act)
     {
-        pstP1->AQCTLA.bit.ZRO = u16S1S4ActTmp; /* S1 */
-        pstP2->AQCTLB.bit.ZRO = u16S1S4ActTmp; /* S4 */
-        pstP1->AQCTLB.bit.PRD = u16S1S4ActTmp; /* S2 */
-        pstP2->AQCTLA.bit.PRD = u16S1S4ActTmp; /* S3 */
+        /* HV：S1/S4 @ZRO 开；S2/S3 @PRD 开（同一使能值，沿不同） */
+        pstP1->AQCTLA.bit.ZRO = u16S1S4ActTmp; /* S1 @ZRO */
+        pstP2->AQCTLB.bit.ZRO = u16S1S4ActTmp; /* S4 @ZRO */
+        pstP1->AQCTLB.bit.PRD = u16S1S4ActTmp; /* S2 @PRD */
+        pstP2->AQCTLA.bit.PRD = u16S1S4ActTmp; /* S3 @PRD */
         pstAqLast->bit.u16S1S4Act = u16S1S4ActTmp;
     }
 
     if (u16S5S8ActTmp != pstAqLast->bit.u16S5S8Act)
     {
-        pstP3->AQCTLA.bit.ZRO = u16S5S8ActTmp; /* S5 */
-        pstP4->AQCTLB.bit.ZRO = u16S5S8ActTmp; /* S8 */
-        pstP3->AQCTLB.bit.PRD = u16S5S8ActTmp; /* S6 */
-        pstP4->AQCTLA.bit.PRD = u16S5S8ActTmp; /* S7 */
+        /* LV/SR：变量名带 S5S8，实为四管共用使能；对角沿不同：
+         *   S5/S8 @ZRO 开；S6/S7 @PRD 开（S7 跟 S6，不跟 S5） */
+        pstP3->AQCTLA.bit.ZRO = u16S5S8ActTmp; /* S5 @ZRO */
+        pstP4->AQCTLB.bit.ZRO = u16S5S8ActTmp; /* S8 @ZRO 同 S5 */
+        pstP3->AQCTLB.bit.PRD = u16S5S8ActTmp; /* S6 @PRD */
+        pstP4->AQCTLA.bit.PRD = u16S5S8ActTmp; /* S7 @PRD 同 S6 */
         pstAqLast->bit.u16S5S8Act = u16S5S8ActTmp;
     }
 
@@ -1032,10 +1037,8 @@ static inline Uint16 Dab_Pwm_DisUpdate(volatile struct EPWM_REGS *pstP1,
     Uint16 u16S4HvCmpTmp;
     Uint16 u16S5S8LvCmpTmp;
     Uint16 u16S6S7LvNegCmpTmp;
-    Uint16 u16S1S4HvActTmp;
     Uint16 u16S5S8LvActTmp;
-    Uint16 u16InnerActTmp;      /* 内部比较点动作：CLEAR 正常 / NO_ACTION 超调 */
-    Uint16 u16BoundaryActTmp;   /* PRD / ZRO 边界动作 */
+    Uint16 u16InnerActTmp;      /* 内侧兼 PRD/ZRO 边界：窄 CLEAR，宽 NO_ACTION */
 
     /* 硬限幅：杜绝负数转 Uint16（未定义行为）和 TBPRD-CMP 下溢 */
     f32HvDuty = DAB_SAT(f32HvDuty, 0.0f, DAB_HV_DUTY_HARD_MAX);
@@ -1060,9 +1063,9 @@ static inline Uint16 Dab_Pwm_DisUpdate(volatile struct EPWM_REGS *pstP1,
     u16S5S8LvCmpTmp    = (Uint16)(2.0f * f32LvDuty * (float)DAB_DIS_TBPRD + 0.5f);
     u16S6S7LvNegCmpTmp = (Uint16)(DAB_DIS_TBPRD - u16S5S8LvCmpTmp);
 
-    u16S1S4HvActTmp = (f32HvDuty >= DAB_DUTY_MIN) ? AQ_SET : AQ_NO_ACTION;
-    u16S5S8LvActTmp = ((u16S1S4HvActTmp == AQ_SET) && (f32LvDuty >= DAB_DUTY_MIN)) ?
-                      AQ_SET : AQ_NO_ACTION;
+    /* HV 开通沿：入口已保证 Hv≥MIN，直接用 AQ_SET（不再设中间变量）。
+     * LV：DisDutyMap 闭环下 Lv 起步≥0.10，此判据几乎不触发；保留给绕过映射的调用自保。 */
+    u16S5S8LvActTmp = (f32LvDuty >= DAB_DUTY_MIN) ? AQ_SET : AQ_NO_ACTION;
 
     if (u16DutyTicksTmp <= DAB_DIS_TBPRD)
     {
@@ -1076,32 +1079,29 @@ static inline Uint16 Dab_Pwm_DisUpdate(volatile struct EPWM_REGS *pstP1,
     }
     u16S2HvNegCmpTmp = (Uint16)(DAB_DIS_TBPRD - u16S4HvCmpTmp);
 
-    /* 打嗝时边界强写 CLEAR，防止残留窄脉冲 */
-    u16BoundaryActTmp = (u16S1S4HvActTmp == AQ_NO_ACTION) ? AQ_CLEAR : u16InnerActTmp;
-
     /* 解封首拍（phase==0）：本拍只写影子，下一 ZERO 才与解封一起装载。
      * 升压区稳态 S2 为 PRD=SET / ZRO=NO_ACTION；强封期间 TBCTR 仍跑，
      * PRD 可把 AQ 内部锁存置高而引脚被压低。若首拍影子仍写 ZRO=NO_ACTION，
      * 装载沿解封后残留高直接上管脚，与 S4 开通区重叠（openTest 800→0→800）。
-     * 首拍影子改 ZRO=CLEAR，装载沿先清锁存；InnerAct 记作废逼下一拍重写回 NO_ACTION。 */
+     * 首拍影子改 ZRO=CLEAR，装载沿先清锁存；InnerAct 记作废逼下一拍重写回真实动作。 */
     {
         const Uint16 u16FirstBeatTmp = (pstAqLast->bit.u16Phase == 0U) ? 1U : 0U;
-        const Uint16 u16S2ZroActTmp  = (u16FirstBeatTmp != 0U) ? AQ_CLEAR : u16BoundaryActTmp;
+        const Uint16 u16S2ZroActTmp  = (u16FirstBeatTmp != 0U) ? AQ_CLEAR : u16InnerActTmp;
 
         /* 三组动作值都没变就一次 AQ 都不碰（稳态绝大多数拍）；
          * 任一变或解封首拍则整块重写，并记下本次写入的三个值。 */
-        if ((u16S1S4HvActTmp != pstAqLast->bit.u16S1S4Act) ||
+        if ((AQ_SET != pstAqLast->bit.u16S1S4Act) ||
             (u16S5S8LvActTmp != pstAqLast->bit.u16S5S8Act) ||
             (u16InnerActTmp  != pstAqLast->bit.u16InnerAct) ||
             (u16FirstBeatTmp != 0U))
         {
             pstP2->AQCTLB.bit.CBU = u16InnerActTmp;      /* S4 上数比较关断 */
-            pstP2->AQCTLB.bit.PRD = u16BoundaryActTmp;   /* S4 PRD 边界 */
-            pstP2->AQCTLB.bit.ZRO = u16S1S4HvActTmp;     /* S4 ZRO 开通 */
+            pstP2->AQCTLB.bit.PRD = u16InnerActTmp;      /* S4 PRD 边界（与内侧同值） */
+            pstP2->AQCTLB.bit.ZRO = AQ_SET;              /* S4 ZRO 开通 */
 
             pstP1->AQCTLB.bit.CBD = u16InnerActTmp;      /* S2 下数比较关断 */
-            pstP1->AQCTLB.bit.ZRO = u16S2ZroActTmp;      /* S2 ZRO：首拍 CLEAR / 其后跟边界 */
-            pstP1->AQCTLB.bit.PRD = u16S1S4HvActTmp;     /* S2 PRD 开通 */
+            pstP1->AQCTLB.bit.ZRO = u16S2ZroActTmp;      /* S2 ZRO：首拍 CLEAR / 其后跟 Inner */
+            pstP1->AQCTLB.bit.PRD = AQ_SET;              /* S2 PRD 开通 */
 
             /* 另一路比较点仅在正常区间写；超调区“保持不写”≠“写 NO_ACTION” */
             if (u16InnerActTmp == AQ_CLEAR)
@@ -1110,24 +1110,27 @@ static inline Uint16 Dab_Pwm_DisUpdate(volatile struct EPWM_REGS *pstP1,
                 pstP1->AQCTLB.bit.CBU = AQ_CLEAR;
             }
 
-            pstP3->AQCTLA.bit.ZRO = u16S5S8LvActTmp;     /* S5 */
-            pstP4->AQCTLB.bit.ZRO = u16S5S8LvActTmp;     /* S8 */
-            pstP3->AQCTLB.bit.PRD = u16S5S8LvActTmp;     /* S6 */
-            pstP4->AQCTLA.bit.PRD = u16S5S8LvActTmp;     /* S7 */
+            /* LV：变量名带 S5S8，实为四管共用使能；对角沿不同：
+             *   S5/S8 @ZRO 开；S6/S7 @PRD 开（S7 跟 S6，不跟 S5） */
+            pstP3->AQCTLA.bit.ZRO = u16S5S8LvActTmp;     /* S5 @ZRO */
+            pstP4->AQCTLB.bit.ZRO = u16S5S8LvActTmp;     /* S8 @ZRO 同 S5 */
+            pstP3->AQCTLB.bit.PRD = u16S5S8LvActTmp;     /* S6 @PRD */
+            pstP4->AQCTLA.bit.PRD = u16S5S8LvActTmp;     /* S7 @PRD 同 S6 */
 
-            pstAqLast->bit.u16S1S4Act  = u16S1S4HvActTmp;
+            pstAqLast->bit.u16S1S4Act  = AQ_SET;
             pstAqLast->bit.u16S5S8Act  = u16S5S8LvActTmp;
             /* 首拍记 3=作废，下一拍必重写，把 ZRO 从 CLEAR 收回真实边界动作 */
             pstAqLast->bit.u16InnerAct = (u16FirstBeatTmp != 0U) ? 3U : u16InnerActTmp;
         }
     }
 
-    pstP1->CMPB.bit.CMPB = u16S2HvNegCmpTmp;
-    pstP2->CMPB.bit.CMPB = u16S4HvCmpTmp;
-    pstP3->CMPA.bit.CMPA = u16S5S8LvCmpTmp;
-    pstP4->CMPB.bit.CMPB = u16S5S8LvCmpTmp;
-    pstP3->CMPB.bit.CMPB = u16S6S7LvNegCmpTmp;
-    pstP4->CMPA.bit.CMPA = u16S6S7LvNegCmpTmp;
+    /* HV 只动 S2/S4；LV 对角：S5=S8 正 CMP，S6=S7 镜像 CMP */
+    pstP1->CMPB.bit.CMPB = u16S2HvNegCmpTmp;             /* S2 */
+    pstP2->CMPB.bit.CMPB = u16S4HvCmpTmp;                /* S4 */
+    pstP3->CMPA.bit.CMPA = u16S5S8LvCmpTmp;              /* S5 */
+    pstP4->CMPB.bit.CMPB = u16S5S8LvCmpTmp;              /* S8 同 S5 */
+    pstP3->CMPB.bit.CMPB = u16S6S7LvNegCmpTmp;           /* S6 */
+    pstP4->CMPA.bit.CMPA = u16S6S7LvNegCmpTmp;           /* S7 同 S6 */
 
     /* 放电时 S1/S3 保持强制低。 */
     Dab_Pwm_Commit(pstP1, pstP2, pstP3, pstP4, pstAqLast, 0x0001U);
@@ -1352,24 +1355,26 @@ interrupt void EPWM10_ISR(void)
     /* ① 快保护：只判断置位（母线过压取继电器 VM 瞬时值 f32Vbus，桥侧 VBUS1/VBUS2 不参与） */
     Fault_FastProtect(f32I0, f32I1, f32Vbus);
 
-    /* 外环相位 0，陷波相位 4；分频随已装载的 PWM 周期走 */
+    /* 外环相位 0，电流和陷波 3，电压陷波 4；分频随已装载的 PWM 周期走 */
     if (++Bus.u16Tick >= g_u16DabPwmTicks100us)
     {
         Bus.u16Tick = 0U;
     }
+    if (Bus.u16Tick == 3U)
+    {
+        Notch2f_CurrSumIsr(); /* 两桥电流和 100Hz 陷波 → 下垂 */
+    }
     if (Bus.u16Tick == 4U)
     {
-        Notch2f_Isr();
+        Notch2f_Isr(); /* 继电器 VM 100Hz 陷波 → 电压外环 */
     }
 
     /* ② 控制 + 发波（含封波门、方向门） */
     Dab_Ctrl_fun(u16IsCharge);
 
     /* 非关键热路径（加热膜软 PWM + 软件示波器）放在发波提交之后 */
-    HeatFilm_Isr(u16IsCharge);
+    HeatFilm_Isr();
     DabScope_Sample(f32I0, f32I1);
-
-    g_u16WdgHbEpwm = 1U;                      /* 看门狗心跳：EPWM10 控制中断存活 */
 
     /* ③ 应答 */
     DabEpwm1Regs.ETCLR.bit.INT = 1U;          /* EPWM10 ZERO */

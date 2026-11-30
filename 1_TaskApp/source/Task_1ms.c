@@ -19,7 +19,7 @@ void Task1ms(void)
     /* 普通 PWM 无 SFO；宏占位保持调用点 */
     (void)DAB_Charge_SFO_Step();
 
-    /* DAB 母线/电流/电池慢滤波（stADC 10/100/400ms 三档） */
+    /* DAB 母线/电流/电池慢滤波（stADC 1/10/100/400ms 四档） */
     AdcDabFilt1ms();
 
     /* BatCurr 的分母倒数：用刚刷新的 10ms 滤波电池电压预算 1/Vbat，
@@ -34,7 +34,9 @@ void Task1ms(void)
     {
         const float f32RampV = Ramp.v;
 
-        CurShare_Update1ms(DAB_VOLT_MIN - f32RampV, DAB_VOLT_MAX - f32RampV);
+        CurShare_Update1ms();
+        /* 并机设定由人为/上位机留足余量，代码不再叠幅值钳位：下垂最多 8V、积分补偿最多 4V，
+         * 基础给定须取 372~438V（默认 400V 满足），否则合成给定会越出 360~450V，低端可能压破 350V 欠压线。 */
         g_CtrlBusRef_V = f32RampV + CurShare.voltAdj;
     }
 

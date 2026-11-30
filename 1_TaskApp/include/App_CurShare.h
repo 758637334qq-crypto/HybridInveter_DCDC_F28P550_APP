@@ -51,12 +51,8 @@ uint16_t CurShare_FillTx42(uint16_t *dat);
 /** 50ms 节拍：内部满 200ms 做一次并联均流电流 + trim 积分（令牌法，0x41 发送 81ms） */
 void CurShare_Task_50ms(void);
 
-/**
- * 1ms：下垂 + trim → CurShare.voltAdj
- * @param f32AdjMin  voltAdj 下限 = Vmin − Vref（通常为负）
- * @param f32AdjMax  voltAdj 上限 = Vmax − Vref（通常为正）
- */
-void CurShare_Update1ms(float f32AdjMin, float f32AdjMax);
+/** 1ms：下垂用电流和 100Hz 陷波、每拍最多 0.5V；trimOut 每拍最多 0.04V；voltAdj = trimOut - droop。 */
+void CurShare_Update1ms(void);
 
 /** 清补偿与均流标志（停机/复位） */
 void CurShare_ResetComp(void);

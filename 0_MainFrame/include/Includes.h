@@ -82,8 +82,7 @@ extern Uint16 u16SoftwareVerison;
 extern Uint16 u16SoftwareSubverison;
 extern Uint16 u16HardwareVerison;
 
-/* 看门狗双心跳（各自独立 16 位原子写，避免 EPWM10 抢占 Timer2 时的读改写竞态） */
-extern volatile Uint16 g_u16WdgHbEpwm;
+/* 看门狗心跳：Timer2 100us 节拍中断置位，主循环喂狗后清零 */
 extern volatile Uint16 g_u16WdgHbTmr2;
 
 #endif /* INCLUDE_INCLUDES_H */
