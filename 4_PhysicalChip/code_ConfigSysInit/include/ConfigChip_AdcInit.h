@@ -9,8 +9,8 @@
  *   采样窗口 ACQPS = DAB_ADC_ACQPS(24)
  *   控制 ISR 挂 EPWM10 ZERO：读 RESULT 时本拍转换已完成
  *
- * 【均分原则】16 路分到 ADCA/B/C，缩短单模块串行转换链
- *   ADCA 5 路 | ADCB 5 路 | ADCC 6 路
+ * 【均分原则】17 路分到 ADCA/B/C，缩短单模块串行转换链
+ *   ADCA 5 路 | ADCB 6 路 | ADCC 6 路
  *   可走并联脚的信号迁到 ADCC（资源表同网：A10↔C10、B2↔C6 等）
  *
  * 【电流首采 — 硬性要求】
@@ -21,7 +21,7 @@
  *   ADCA: 0 A7  IDD1_ADC      1 A12 VMBUS_ADC   2 A6  PACK_NTC
  *         3 A5  IDD1_OCP      4 A8  IDD2_OCP
  *   ADCB: 0 B8  IDD2_ADC      1 B11 VBUS2_ADC   2 B4  VPBUS_ADC（PCS 端电压）
- *         3 B5  VMBUS_OVP     4 B3  MODEL1
+ *         3 B5  VMBUS_OVP     4 B3  MODEL1      5 B14 MODEL4
  *   ADCC: 0 C1  VBUS1_ADC     1 C10 VDC_ADC     2 C6  HV_NTC_ADC
  *         3 C16 BATT_NTC_ADC  4 C9  MODEL2      5 C7  MODEL3
  *
@@ -47,6 +47,7 @@
 #define DAB_ADC_B_VPBUS_ADC         (2U)    /* B4  VPBUS_ADC = PCS 端电压 */
 #define DAB_ADC_B_VMBUS_OVP_ADC     (3U)    /* B5  母线快速电压 / CMPSS1 */
 #define DAB_ADC_B_MODEL1            (4U)    /* B3  版本检测 */
+#define DAB_ADC_B_MODEL4            (5U)    /* B14 版本检测（Pin19） */
 
 /* ========== ADCC RESULT 槽：均分负载，并联脚取 C 通道 ========== */
 #define DAB_ADC_C_VBUS1_ADC         (0U)    /* C1  母线1 */

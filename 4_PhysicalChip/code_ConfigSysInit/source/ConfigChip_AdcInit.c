@@ -2,7 +2,7 @@
  * ConfigChip_AdcInit.c — ADC 上电 / SOC 配置（与 ConfigChip_AdcInit.h 槽位一致）
  *
  * 配置要点：
- *   1) 三模块均分：ADCA 5 + ADCB 5 + ADCC 6，避免单 ADC 串行过长
+ *   1) 三模块均分：ADCA 5 + ADCB 6 + ADCC 6，避免单 ADC 串行过长
  *   2) 电流首采：ADCA.SOC0=IDD1(A7)，ADCB.SOC0=IDD2(B8)
  *   3) 双触发：EPWM10 SOCA→桥1 通道；EPWM7 SOCA→IDD2、VBUS2
  *   4) ACQPS=24；未用 SOC 清零，防止误触发
@@ -127,13 +127,14 @@ void InitChip_AdcRegs(void)
     Adc_SetupSoc(&AdcaRegs, DAB_ADC_A_IDD2_OCP,      8U, trig1, acq); /* A8  IDD2_OCP */
     Adc_ClearUnusedSoc(&AdcaRegs, 5U);
 
-    /* -------- ADCB（5）：SOC0=IDD2@B8 首采；电流+母线2 跟 EPWM7 -------- */
+    /* -------- ADCB（6）：SOC0=IDD2@B8 首采；电流+母线2 跟 EPWM7 -------- */
     Adc_SetupSoc(&AdcbRegs, DAB_ADC_B_IDD2_ADC,      8U, trig2, acq); /* B8  IDD2_ADC ★首采 */
     Adc_SetupSoc(&AdcbRegs, DAB_ADC_B_VBUS2_ADC,    11U, trig2, acq); /* B11 VBUS2_ADC */
     Adc_SetupSoc(&AdcbRegs, DAB_ADC_B_VPBUS_ADC,     4U, trig1, acq); /* B4  VPBUS_ADC PCS端电压 */
     Adc_SetupSoc(&AdcbRegs, DAB_ADC_B_VMBUS_OVP_ADC, 5U, trig1, acq); /* B5  VMBUS_OVP_ADC */
     Adc_SetupSoc(&AdcbRegs, DAB_ADC_B_MODEL1,        3U, trig1, acq); /* B3  MODEL1 */
-    Adc_ClearUnusedSoc(&AdcbRegs, 5U);
+    Adc_SetupSoc(&AdcbRegs, DAB_ADC_B_MODEL4,       14U, trig1, acq); /* B14 MODEL4（Pin19） */
+    Adc_ClearUnusedSoc(&AdcbRegs, 6U);
 
     /* -------- ADCC（6）：并联脚走 C，分摊转换时间 -------- */
     Adc_SetupSoc(&AdccRegs, DAB_ADC_C_VBUS1_ADC,     1U, trig1, acq); /* C1  VBUS1_ADC */

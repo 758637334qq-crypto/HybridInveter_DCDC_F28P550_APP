@@ -39,12 +39,13 @@
 #define ADRESULT_IDD1_OCP       DAB_ADC_RESULT(AdcaResultRegs, DAB_ADC_A_IDD1_OCP)      /* SOC3 A5  | 桥1 过流检测 IDD1_OCP（未入池） */
 #define ADRESULT_IDD2_OCP       DAB_ADC_RESULT(AdcaResultRegs, DAB_ADC_A_IDD2_OCP)      /* SOC4 A8  | 桥2 过流检测 IDD2_OCP（未入池） */
 
-/* ---------- ADCB（5 路）：IDD2/VBUS2 跟 EPWM7 SOCA（桥2 滞后 90°），其余 EPWM10 SOCA ---------- */
+/* ---------- ADCB（6 路）：IDD2/VBUS2 跟 EPWM7 SOCA（桥2 滞后 90°），其余 EPWM10 SOCA ---------- */
 #define ADRESULT_IDD2_ADC       DAB_ADC_RESULT(AdcbResultRegs, DAB_ADC_B_IDD2_ADC)      /* SOC0 B8  | 桥2 电流 IDD2（首采）→ stADC.BusCurr2 */
 #define ADRESULT_VBUS2_ADC      DAB_ADC_RESULT(AdcbResultRegs, DAB_ADC_B_VBUS2_ADC)     /* SOC1 B11 | 母线2 电压 → stADC.BusVolt2 */
 #define ADRESULT_PCS_VBUS       DAB_ADC_RESULT(AdcbResultRegs, DAB_ADC_B_VPBUS_ADC)     /* SOC2 B4  | PCS 端母线 VPBUS → stADC.PcsBusVolt */
 #define ADRESULT_VMBUS_OVP_ADC  DAB_ADC_RESULT(AdcbResultRegs, DAB_ADC_B_VMBUS_OVP_ADC) /* SOC3 B5  | 母线过压检测 VMBUS_OVP（未入池） */
 #define ADRESULT_MODEL1         DAB_ADC_RESULT(AdcbResultRegs, DAB_ADC_B_MODEL1)        /* SOC4 B3  | 机型/配置识别脚 1（未入池） */
+#define ADRESULT_MODEL4         DAB_ADC_RESULT(AdcbResultRegs, DAB_ADC_B_MODEL4)        /* SOC5 B14 | 机型/配置识别脚 4（Pin19，未入池） */
 
 /* ---------- ADCC（6 路）：EPWM10 SOCA 触发（并联脚走 C，均分转换负载） ---------- */
 #define ADRESULT_VBUS1_ADC      DAB_ADC_RESULT(AdccResultRegs, DAB_ADC_C_VBUS1_ADC)     /* SOC0 C1  | 母线1 电压 → stADC.BusVolt1 */

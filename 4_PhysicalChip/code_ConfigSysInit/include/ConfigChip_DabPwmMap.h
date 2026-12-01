@@ -77,11 +77,15 @@
 #define DAB_GPIO_DL2_RH         (22U)   /* EPWM4_A */
 #define DAB_GPIO_DL2_RL         (7U)    /* EPWM4_B */
 
-/* ---------- 板级通信引脚（资源配置表；数字 DO 见 App_Gpio.h） ---------- */
-#define BOARD_GPIO_SCIB_TX      (14U)   /* ARM 通讯 SCIB_TX */
-#define BOARD_GPIO_SCIB_RX      (15U)   /* ARM 通讯 SCIB_RX */
-#define BOARD_GPIO_MCAN_TX      (31U)
-#define BOARD_GPIO_MCAN_RX      (30U)
+/* ---------- 板级通信引脚（管脚配置表；数字 DO/DI 见 ConfigChip_BoardCfg.h） ---------- */
+#define BOARD_GPIO_SCIA_TX      (48U)   /* IPMOS 通讯 SCIA_TX（Pin7） */
+#define BOARD_GPIO_SCIA_RX      (49U)   /* IPMOS 通讯 SCIA_RX（Pin8） */
+#define BOARD_GPIO_I2CB_SDA     (50U)   /* I2C_EEPROM I2CB_SDA（Pin9，上拉） */
+#define BOARD_GPIO_I2CB_SCL     (51U)   /* I2C_EEPROM I2CB_SCL（Pin10，上拉） */
+#define BOARD_GPIO_SCIB_TX      (14U)   /* ARM 通讯 SCIB_TX（Pin96） */
+#define BOARD_GPIO_SCIB_RX      (15U)   /* ARM 通讯 SCIB_RX（Pin95） */
+#define BOARD_GPIO_MCAN_TX      (31U)   /* CAN DSP_CAN_TX（Pin99） */
+#define BOARD_GPIO_MCAN_RX      (30U)   /* CAN DSP_CAN_RX（Pin98） */
 
 /**
  * 桥2 影子寄存器镜像桥1（CMP + AQ；不跨桥 XLINK，由各自 GLD 在本桥 ZERO 装载）。

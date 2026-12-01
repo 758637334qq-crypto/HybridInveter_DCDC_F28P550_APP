@@ -15,5 +15,8 @@ void AppGpio_SafeOff(void);           /* 功率侧 + 加热膜全关 */
 void AppGpio_RelayBusSet(Uint16 on);
 void AppGpio_SoftRlySet(Uint16 on);
 void AppGpio_DrvEnSet(Uint16 on);
+void AppGpio_FanSet(Uint16 on);
+Uint16 AppGpio_FanFaultRead(void);
+void AppGpio_I2cWpSet(Uint16 on);
 
 #endif /* APP_GPIO_H_ */
