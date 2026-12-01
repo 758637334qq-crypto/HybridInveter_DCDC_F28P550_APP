@@ -6,8 +6,9 @@
  *   2) ST_ADC_POOL —— 统一采样池：ST_DC 采样数据 + ST_ADC_CURR_OFFSET 校准参数；
  *   3) ADC_DAB_FILT_* —— 1ms 四档低通系数（τ=1/10/100/400ms）。
  *
- * 数据流：SOC 转换 → ISR 读 ADRESULT_*（本拍瞬时）→ 1ms AdcDabFilt1ms（四档滤波）
- *         → Notch2f_CurrSumIsr / Notch2f_Isr（电流和 / VM 陷波）→ 控制/保护/遥测读 stADC。
+ * 数据流：SOC 转换 → ISR 换算快通道（VM + 两路电流）→ 1ms AdcDabFilt1ms
+ *         换算慢通道 BusVolt1/2、Pcs、BatVolt，滤波后预算 1/Vbat 并算 BatCurr
+ *         → Notch2f（电流和 / VM）→ 控制/保护/遥测读 stADC。
  *************************************************************************************************/
 
 #ifndef APP_ADCDATADEAL_H_
@@ -24,7 +25,8 @@
  * - 槽号定义在 ConfigChip_AdcInit.h（DAB_ADC_{A,B,C}_*），与《6.2~10KWH_DSP 资源配置表》一致；
  *   改底层 SOC 顺序只需改 Bsp 槽宏，本文件展开式自动跟随。
  * - 每个宏求值 = 一次 16 位结果寄存器读（volatile，不缓存、不运算）；
- *   物理量换算在 ISR 用比例宏完成：V = 码 × RATIO，I = (码 − 零偏) × RATIO。
+ *   物理量换算：快通道在 ISR（VM + 两路电流）；其余电压与 BatCurr 在 1ms。
+ *   V = 码 × RATIO，I = (码 − 零偏) × RATIO。
  * - 触发源：默认 EPWM10 SOCA；ADCB 的 IDD2/VBUS2 跟 EPWM7 SOCA（桥 2 时基，滞后 90°）。
  * - “首采”= 本模块 SOC0，转换排队最早；两桥电流都放在各自 SOC0，
  *   使各桥电流在本桥时基 PRD 处最先转换（中点偏置校准也读这两路）。
@@ -95,15 +97,15 @@ typedef struct
 /* ---------- 统一 ADC 数据池 ---------- */
 typedef struct
 {
-    /* —— 采样数据：ISR 写瞬时；1ms 写四档滤波；Notch2f 写陷波 —— */
-    ST_DC       BusVolt1;       /* ADRESULT_VBUS1_ADC  母线1 */
-    ST_DC       BusVolt2;       /* ADRESULT_VBUS2_ADC  母线2 */
-    ST_DC       VmBusVolt;      /* ADRESULT_VMBUS_ADC  继电器 VM */
-    ST_DC       PcsBusVolt;     /* ADRESULT_PCS_VBUS   PCS 端电压 */
-    ST_DC       BusCurr1;       /* ADRESULT_IDD1_ADC   桥1 电流（首采） */
-    ST_DC       BusCurr2;       /* ADRESULT_IDD2_ADC   桥2 电流（首采） */
-    ST_DC       BatVolt;        /* ADRESULT_VDC_ADC    电池电压 */
-    ST_DC       BatCurr;        /* 低压电流粗估 ibus*vbus/vbat */
+    /* —— 采样：VM/电流 ISR 写；BusVolt1/2、Pcs、BatVolt、BatCurr 由 1ms 写；Notch2f 写陷波 —— */
+    ST_DC       BusVolt1;       /* ADRESULT_VBUS1_ADC  母线1（1ms 换算） */
+    ST_DC       BusVolt2;       /* ADRESULT_VBUS2_ADC  母线2（1ms 换算） */
+    ST_DC       VmBusVolt;      /* ADRESULT_VMBUS_ADC  继电器 VM（ISR） */
+    ST_DC       PcsBusVolt;     /* ADRESULT_PCS_VBUS   PCS 端电压（1ms 换算） */
+    ST_DC       BusCurr1;       /* ADRESULT_IDD1_ADC   桥1 电流（首采，ISR） */
+    ST_DC       BusCurr2;       /* ADRESULT_IDD2_ADC   桥2 电流（首采，ISR） */
+    ST_DC       BatVolt;        /* ADRESULT_VDC_ADC    电池电压（1ms 换算） */
+    ST_DC       BatCurr;        /* 低压电流粗估 ibus*vbus/vbat（1ms） */
 
     float32     f32BusPowerFilt; /* VmBusVolt×|Ibus| 400ms 功率粗估 */
     float32     f32BusCurrSumNotch; /* 两桥电流和 100Hz 陷波：Notch2f_CurrSumIsr @10kHz 写，下垂读 */

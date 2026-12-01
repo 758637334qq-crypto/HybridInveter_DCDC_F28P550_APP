@@ -32,7 +32,7 @@ void Update_CanMon(void)
     g_CanMon.ADC.vbus1_dV        = F_TO_DV(stADC.BusVolt1.f32IsrResult);    /* 高压母线 1 */
     g_CanMon.ADC.vbus2_dV        = F_TO_DV(stADC.BusVolt2.f32IsrResult);    /* 高压母线 2 */
     g_CanMon.ADC.vmBus_dV        = F_TO_DV(stADC.VmBusVolt.f32IsrResult);  /* 继电器 VM */
-    g_CanMon.ADC.sampleIr_cA     = F_TO_CA(stADC.BatCurr.f32IsrResult);    /* 低压侧电流粗估 */
+    g_CanMon.ADC.sampleIr_cA     = F_TO_CA(stADC.BatCurr.Filt.f32Filt1ms); /* 低压侧电流粗估（1ms 滤波） */
     g_CanMon.ADC.iout1_cA        = F_TO_CA(stADC.BusCurr1.f32IsrResult);    /* 输出电流 1 */
     g_CanMon.ADC.iout2_cA        = F_TO_CA(stADC.BusCurr2.f32IsrResult);    /* 输出电流 2 */
 

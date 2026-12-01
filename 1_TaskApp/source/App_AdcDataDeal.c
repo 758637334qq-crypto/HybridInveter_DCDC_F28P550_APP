@@ -2,7 +2,7 @@
  * App_AdcDataDeal.c — ADC 采样池 + DAB 直流四档慢滤波
  *
  * 硬件 SOC/双触发/均分在 ConfigChip_AdcInit；RESULT 别名在 App_AdcDataDeal.h（ADRESULT_*）
- * 本文件：池清零 + Task_1ms 四档低通（τ=1/10/100/400ms）；陷波见 Interrupt_Notch2f
+ * 本文件：池清零 + Task_1ms（慢通道换算 + 四档低通 τ=1/10/100/400ms）；陷波见 Interrupt_Notch2f
  *************************************************************************************************/
 #include "Includes.h"
 #include "App_DabModel.h"   /* DAB_BAT_VOLT_MIN：电池电压合法区间 */
@@ -66,23 +66,29 @@ void Adc_CalibCurrZero(void)
     avg1 = sum1 * ADC_CURR_ZERO_INV;
     avg2 = sum2 * ADC_CURR_ZERO_INV;
 
-    /* 合理窗：中点 ±150 码（约 ±3.3 A @ 现比例），防止带残流/运放异常被吸收为零点 */
-    if ((avg1 > (BUS_CURR_MID_ADC - 150.0f)) && (avg1 < (BUS_CURR_MID_ADC + 150.0f)))
+    /* 合理窗：中点 ±180 码（约 ±3 A @ 0.01665 A/码），防止带残流/运放异常被吸收为零点 */
+    if ((avg1 > (BUS_CURR_MID_ADC - 180.0f)) && (avg1 < (BUS_CURR_MID_ADC + 180.0f)))
     {
         stADC.CurrOffset.f32Idd1 = avg1;
     }
-    if ((avg2 > (BUS_CURR_MID_ADC - 150.0f)) && (avg2 < (BUS_CURR_MID_ADC + 150.0f)))
+    if ((avg2 > (BUS_CURR_MID_ADC - 180.0f)) && (avg2 < (BUS_CURR_MID_ADC + 180.0f)))
     {
         stADC.CurrOffset.f32Idd2 = avg2;
     }
 }
 
 /**
- * 1ms：对各 DAB 直流通道并行更新 1ms / 10ms / 100ms / 400ms 四档低通
+ * 1ms：慢通道换算（BusVolt1/2、Pcs、BatVolt、BatCurr）+ 四档低通
  */
 void AdcDabFilt1ms(void)
 {
     float iAbs;
+
+    /* 慢观测量：码×RATIO 放 1ms，不进 ISR（RATIO=ADC_V_PER_CODE/K） */
+    stADC.BusVolt1.f32IsrResult   = (float)ADRESULT_VBUS1_ADC * VBUS12_VOLT_RATIO; /* C1：gain/K_vbus12 */
+    stADC.BusVolt2.f32IsrResult   = (float)ADRESULT_VBUS2_ADC * VBUS12_VOLT_RATIO; /* B11 */
+    stADC.PcsBusVolt.f32IsrResult = (float)ADRESULT_PCS_VBUS * VMBUS_VOLT_RATIO;  /* B4：同 VMBUS 的 K */
+    stADC.BatVolt.f32IsrResult    = (float)ADRESULT_VDC_ADC * BAT_VOLT_RATIO;     /* C10：gain/K_bat */
 
     AdcLpf3Update(&stADC.BusVolt1.Filt, stADC.BusVolt1.f32IsrResult);
     AdcLpf3Update(&stADC.BusVolt2.Filt, stADC.BusVolt2.f32IsrResult);
@@ -101,7 +107,7 @@ void AdcDabFilt1ms(void)
         const float32 f32BatVolt = (stADC.BatVolt.f32IsrResult > 0.0f) ? stADC.BatVolt.f32IsrResult : 0.0f;
 
         /* 电池电压四档滤波首拍直接用实测值播种，消除上电从 0V 爬升；
-         * 不做下限 30V 钳位，保留真实欠压/断线值供下游 10ms 快拦截与 100ms 慢保护判定。 */
+         * 不做欠压门槛钳位，保留真实欠压/断线值供下游 10ms 快拦截与 100ms 慢保护判定。 */
         if (s_u16BatVoltSeeded == 0U)
         {
             stADC.BatVolt.Filt.f32Filt1ms   = f32BatVolt;
@@ -116,6 +122,11 @@ void AdcDabFilt1ms(void)
         }
     }
 
+    /* BatCurr：1/Vbat 用 10ms Vbat；电流/母线用刚推完的 1ms 滤波，避免跨 ISR 撕瞬时值 */
+    Dab_Ctrl_InvBatVoltUpdate();
+    stADC.BatCurr.f32IsrResult =
+        (stADC.BusCurr1.Filt.f32Filt1ms + stADC.BusCurr2.Filt.f32Filt1ms) *
+        stADC.VmBusVolt.Filt.f32Filt1ms * g_stDabIsrState.f32InvBatVolt;
     AdcLpf3Update(&stADC.BatCurr.Filt, stADC.BatCurr.f32IsrResult);
 
     /* 功率粗估：本机继电器 VM 400ms 压 × (Ibus1+Ibus2) 400ms（避免外侧 PCS 电压断线漏保） */

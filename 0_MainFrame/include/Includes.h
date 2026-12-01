@@ -35,7 +35,7 @@ typedef double        float64;
 #include "ConfigChip_CustomUart.h"		/* p550：SCIB 底层字节通道 */
 #include "ConfigChip_McanInit.h"		/* p550：MCAN 经典 CAN */
 
-#include "Config_SysParaInit.h"			/* 含 p550 DAB 比例宏（BUS_VOLT_RATIO 等） */
+#include "Config_SysParaInit.h"			/* 含 p550 DAB 比例宏（VBUS12/VMBUS/BAT/CURR） */
 
 //-------------------------------------------------------------------------------
 // 3_UcosCode 调度层

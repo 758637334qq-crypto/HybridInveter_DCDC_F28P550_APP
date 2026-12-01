@@ -8,10 +8,10 @@
  * 放电：固定 PI 出归一化 u，再 Dab_Ctrl_DisDutyMap。 */
 
 /* 快断阈值 */
-#define DAB_BAT_OVP_VOLT         (60.0f)
+#define DAB_BAT_OVP_VOLT         (30.0f)     /* 电池过压：够到就禁充 */
 #define DAB_DISCHARGE_BUS_OVP_VOLT           (530.0f)
 
-#define DAB_BAT_VOLT_MIN     (30.0f)
+#define DAB_BAT_VOLT_MIN     (18.0f)         /* 低于此：1/Vbat、充电能力、放电前馈归零；与欠压门槛对齐 */
 
 /* v105_charge_close_v103_pff充电内环；母线外环及采样接口保持工程原实现。
  * 功率和电池电流限值为整机值，两路各分一半；峰值限值为单路原边值。 */

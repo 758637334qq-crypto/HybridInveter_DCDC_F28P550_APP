@@ -71,8 +71,8 @@ typedef char RetryWinCheck_t[((FAULT_N_SHORT_LOCK_WIN <= 65535U) &&
 /* ---- 软起超时门限（计时在 SM_SoftStartTick5ms；满则 Fault_SetSoftTo）---- */
 #define FAULT_N_SOFT_TO            (10000U)   /* 本态连续 10000×5ms=50s（EnterState 清 tick）；armed 至首次 RUN */
 
-#define FAULT_BAT_UV_V             (35.0f)
-#define FAULT_BAT_UV_REC_V         (40.0f)
+#define FAULT_BAT_UV_V             (18.0f)    /* 电池欠压门槛 */
+#define FAULT_BAT_UV_REC_V         (21.0f)    /* 欠压恢复：须高于门槛，留回差 */
 #define FAULT_N_BAT_UV             (4U)       /* 4 拍 = 20ms */
 #define FAULT_N_BAT_UV_REC         (1000U)    /* 1000 拍，约 5s */
 

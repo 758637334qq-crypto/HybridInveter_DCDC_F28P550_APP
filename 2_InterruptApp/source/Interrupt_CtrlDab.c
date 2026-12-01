@@ -62,7 +62,7 @@ static inline void Dab_Pwm_AqCacheReset(void)
  * 任务侧接口
  *============================================================================*/
 
-/* BatCurr = (ibus × vbus) / Vbat：1/Vbat 在 1ms 任务用 10ms 滤波值预算，ISR 只乘。
+/* BatCurr = (ibus × vbus) / Vbat：1/Vbat 用 10ms 滤波值预算；AdcDabFilt1ms 里先调本函数再乘。
  * 欠压 / 断线写 0，避免噪声放大误触发。 */
 void Dab_Ctrl_InvBatVoltUpdate(void)
 {
@@ -774,7 +774,7 @@ static inline void Dab_Ctrl_ChgCurrLoop(const ST_DAB_CHG_CTX *pstCtx, volatile S
  * ④ 顶层控制步：工况快照 → 充电包络 → 外环 → 内环
  *
  * 电池电压统一取未限幅 10ms 滤波值；低于 DAB_BAT_VOLT_MIN 时充电能力归零、
- * 放电前馈归零；瞬时值只给 EPWM10_ISR 的快保护用，不进控制计算。
+ * 放电前馈归零。快保护只看母线电压和两桥电流，不看电池电压。
  *============================================================================*/
 #pragma FUNC_ALWAYS_INLINE(Dab_Ctrl_Loop);
 static inline void Dab_Ctrl_Loop(Uint16 u16IsCharge, Uint16 u16HoldOff)
@@ -1331,26 +1331,19 @@ static void DabScope_Sample(float f32I0, float f32I1)
 interrupt void EPWM10_ISR(void)
 {
     float f32Vbus;       /* 母线瞬时电压（继电器 VM 侧） */
-    float f32Vbat;       /* 电池电压瞬时值（只给快保护） */
     float f32I0;         /* 电流采样 0 */
     float f32I1;         /* 电流采样 1 */
     Uint16 u16IsCharge;  /* 工况快照：本拍内所有环节共用 */
 
-    /* ===== 采样：ADRESULT_* ↔ Bsp SOC；IDD1/IDD2 为各 ADC 首采；双 SOCA@PRD→ZERO 读 ===== */
-    f32Vbus = (float)ADRESULT_VMBUS_ADC * BUS_VOLT_RATIO;   /* ADCA:A12 */
-    f32Vbat = (float)ADRESULT_VDC_ADC * LOAD_VOLT_RATIO;    /* ADCC:C10 */
-    f32I0   = ((float)ADRESULT_IDD1_ADC - stADC.CurrOffset.f32Idd1) * BUS_CURR_RATIO; /* ADCA SOC0 */
-    f32I1   = ((float)ADRESULT_IDD2_ADC - stADC.CurrOffset.f32Idd2) * BUS_CURR_RATIO; /* ADCB SOC0 B8 */
+    /* ===== 快通道：码×RATIO；慢通道（BusVolt1/2、Pcs、BatVolt、BatCurr）在 1ms ===== */
+    f32Vbus = (float)ADRESULT_VMBUS_ADC * VMBUS_VOLT_RATIO;  /* A12：V=码×(gain/K_vmbus) */
+    f32I0   = ((float)ADRESULT_IDD1_ADC - stADC.CurrOffset.f32Idd1) * BUS_CURR_RATIO; /* I=(码-中点)×(gain/K_i) */
+    f32I1   = ((float)ADRESULT_IDD2_ADC - stADC.CurrOffset.f32Idd2) * BUS_CURR_RATIO;
     u16IsCharge = stDabParam.u16IsCharge;
 
-    stADC.BusVolt1.f32IsrResult   = (float)ADRESULT_VBUS1_ADC * BUS_VOLT_RATIO;
-    stADC.BusVolt2.f32IsrResult   = (float)ADRESULT_VBUS2_ADC * BUS_VOLT_RATIO;
-    stADC.VmBusVolt.f32IsrResult  = f32Vbus;
-    stADC.PcsBusVolt.f32IsrResult = (float)ADRESULT_PCS_VBUS * BUS_VOLT_RATIO;  /* B4 PCS 端 */
-    stADC.BatVolt.f32IsrResult    = f32Vbat;
-    stADC.BusCurr1.f32IsrResult   = f32I0;
-    stADC.BusCurr2.f32IsrResult   = f32I1;
-    stADC.BatCurr.f32IsrResult    = (f32I0 + f32I1) * f32Vbus * g_stDabIsrState.f32InvBatVolt;
+    stADC.VmBusVolt.f32IsrResult = f32Vbus;
+    stADC.BusCurr1.f32IsrResult  = f32I0;
+    stADC.BusCurr2.f32IsrResult  = f32I1;
 
     /* ① 快保护：只判断置位（母线过压取继电器 VM 瞬时值 f32Vbus，桥侧 VBUS1/VBUS2 不参与） */
     Fault_FastProtect(f32I0, f32I1, f32Vbus);

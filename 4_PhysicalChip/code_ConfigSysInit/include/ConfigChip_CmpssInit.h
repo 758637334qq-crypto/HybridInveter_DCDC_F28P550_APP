@@ -8,24 +8,31 @@
  *   CMPSS4  A8 / CMP4_HP4/LP4  → IDD2_OCP ±30 A（窗口：正负都防）
  *
  * 电流：中点偏置 → DACH=MID+Δ（正）、DACL=MID−Δ + Low 取反（负）；
- *       XBAR 用 CTRIPH_OR_L。DAC 暂按 BUS_CURR_RATIO 估算，上板重标。
- *       （"上板重标"= 阈值是理论算的，需用实际采样链路校准后再定稿）
+ *       XBAR 用 CTRIPH_OR_L。DAC 满幅接 VDDA（管脚表 3.3VA），不是 ADC 的 VREFHI=3.0 V。
+ *       公式：DAC码 = Vpin / VDDA × 4096；Vpin = V_trip×K 或 I×K+Vmid
  *************************************************************************************************/
 #ifndef BSP_CMPSS_INIT_H_       // 头文件保护：防止被重复包含导致重定义
 #define BSP_CMPSS_INIT_H_
 
 #include "f28x_project.h"       // 芯片头文件：提供 Uint16 等类型定义
 
+/* CMPSS DAC 基准：管脚表 VDDA=3.3VA；ADC 仍用外基准 VREFHI=3VA=3.0 V，两套别混 */
+#ifndef DAB_CMPSS_VDDA_V
+#define DAB_CMPSS_VDDA_V            (3.3f)
+#endif
+#define DAB_CMPSS_DAC_FS_CODE       (4096.0f)
+
 /* =============================================================================================
- * 一、母线过压阈值
- * 公式：DAC码 = V_trip / k_v ，k_v = 0.16716926 V/码（采样链路比例系数）
- * 计算：530 / 0.16716926 ≈ 3170 → 对应 DAC 引脚约 2.555 V
+ * 一、母线过压门槛（VMBUS_OVP，分压同 VMBUS）
+ *   实际比例 K = E×F = 8.2/3094 ≈ 0.00265029（F=1）
+ *   530 V → Vpin = 530×K ≈ 1.4047 V
+ *   DAC码 = Vpin / VDDA × 4096 ≈ 1.4047/3.3×4096 ≈ 1744
+ *   （若误用 VREFHI=3.0 会算出 1918，实际门槛飘到约 583 V）
  * 含义：母线超过约 530 V，高比较器翻转 → 触发 TRIP4 → 封锁 PWM
  * 用 #ifndef 包裹：允许在工程设置或别处预定义来覆盖，方便上板调试不改头文件
  * ============================================================================================= */
-/* 约 530 V / 0.16716926 ≈ 3170 */
 #ifndef DAB_CMPSS_VBUS_OVP_DAC
-#define DAB_CMPSS_VBUS_OVP_DAC      (3170U)     // 12位 DAC 码，范围 0~4095
+#define DAB_CMPSS_VBUS_OVP_DAC      (1744U)     // 12位 DAC 码；≈530 V @ VDDA=3.3 V
 #endif
 
 /* =============================================================================================
@@ -63,34 +70,36 @@ typedef char CmpssOcpFiltCheck_t[((DAB_CMPSS_IDD_OCP_FILT_WIN >= 1U) &&
                                   (DAB_CMPSS_IDD_OCP_FILT_THR <= DAB_CMPSS_IDD_OCP_FILT_WIN)) ? 1 : -1];
 
 /* =============================================================================================
- * 三、电流窗口阈值（双极性：正向 + 负向）
+ * 三、电流窗口门槛（双极性：正向 + 负向）
  *
- * 采样电路：0 A 时输出中点电压（约 1.65 V），电流正负分别在中点上下摆动
+ * 采样电路：0 A 时输出偏置 1.5 V，电流正负在中点上下摆
+ *   实际比例 K = E×F = 1.1×0.04 = 0.044 V/A；Vpin = I×K + 1.5
+ *   DAC 满幅 VDDA=3.3 V（不是 ADC 的 3.0 V）
  *
- *   电压(DAC码)
- *     3398 ─────────  ← POS_DAC  (+30 A)  Vin > 此值 → 高比较器触发
- *     2048 ─ ─ ─ ─ ─  ← MID_DAC  ( 0 A )  中点
- *      698 ─────────  ← NEG_DAC  (−30 A)  Vin < 此值 → 低比较器(取反)触发
+ *   电压(DAC码 @ 3.3 V)
+ *     3500 ─────────  ← POS_DAC  (+30 A，≈2.820 V)
+ *     1862 ─ ─ ─ ─ ─  ← MID_DAC  ( 0 A ，1.50 V)
+ *      224 ─────────  ← NEG_DAC  (−30 A，≈0.180 V)
  *
- * 公式：Δ = I_trip / k_i ，k_i = 0.02221679 A/码
+ * 公式：MID = Vmid/VDDA×4096；Δ = (I_trip×K)/VDDA×4096
  *       POS = MID + Δ ； NEG = MID − Δ （对称）
  * ============================================================================================= */
 #ifndef DAB_CMPSS_IDD_MID_DAC
-#define DAB_CMPSS_IDD_MID_DAC       (2048U)     // 0 A 对应码值 = 4096/2（中点 ≈ 1.65 V）
+#define DAB_CMPSS_IDD_MID_DAC       (1862U)     // 0 A：1.5/3.3×4096 ≈ 1862
 #endif
 
-/* 暂定 ±30 A；Δ ≈ 30 / 0.02221679 ≈ 1350 */
+/* 暂定 ±30 A；Δ = 1.32/3.3×4096 ≈ 1638 */
 #ifndef DAB_CMPSS_IDD_OCP_DELTA_DAC
-#define DAB_CMPSS_IDD_OCP_DELTA_DAC (1350U)     // 30 A 对应的码数；改保护电流只改这个
+#define DAB_CMPSS_IDD_OCP_DELTA_DAC (1638U)     // 30 A 对应的码数；改保护电流只改这个
 #endif
 
-/* 正向阈值 = 中点 + Δ = 2048 + 1350 = 3398（约 2.74 V） */
+/* 正向门槛 = 中点 + Δ = 1862 + 1638 = 3500（约 2.82 V） */
 #ifndef DAB_CMPSS_IDD_OCP_POS_DAC
 #define DAB_CMPSS_IDD_OCP_POS_DAC \
     ((Uint16)(DAB_CMPSS_IDD_MID_DAC + DAB_CMPSS_IDD_OCP_DELTA_DAC))
 #endif
 
-/* 负向阈值 = 中点 − Δ = 2048 − 1350 = 698（约 0.56 V）
+/* 负向门槛 = 中点 − Δ = 1862 − 1638 = 224（约 0.18 V）
  * 因为 Low 比较器配了 INV 取反，所以 Vin < NEG_DAC 时才输出 1 */
 #ifndef DAB_CMPSS_IDD_OCP_NEG_DAC
 #define DAB_CMPSS_IDD_OCP_NEG_DAC \

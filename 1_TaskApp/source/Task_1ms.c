@@ -9,7 +9,7 @@
 
 /**
  * @brief  1ms 任务体
- * @note   执行顺序：滤波 → 1/Vbat → 斜坡 → CAN/SCIB 接收 → CAN 发送 → SCI TX。
+ * @note   执行顺序：AdcDabFilt1ms（慢通道换算+滤波+1/Vbat+BatCurr）→ 斜坡 → CAN/SCIB…
  *         CAN/SCI RX 有硬件 FIFO，1ms 轮询足够（已从 Task100us 迁出）；
  *         SCIB 拼帧/校验/命令在 Task_1ms（FIFO 直递当拍执行），遥测在 Task_5ms。
  *         逻辑地址由 UartProto 分址，非 CAN 握手。
@@ -19,12 +19,8 @@ void Task1ms(void)
     /* 普通 PWM 无 SFO；宏占位保持调用点 */
     (void)DAB_Charge_SFO_Step();
 
-    /* DAB 母线/电流/电池慢滤波（stADC 1/10/100/400ms 四档） */
+    /* 慢通道换算 + 四档滤波；内部已调 Dab_Ctrl_InvBatVoltUpdate 并算 BatCurr */
     AdcDabFilt1ms();
-
-    /* BatCurr 的分母倒数：用刚刷新的 10ms 滤波电池电压预算 1/Vbat，
-     * 高频 ISR 里只做乘法（必须排在滤波之后）。 */
-    Dab_Ctrl_InvBatVoltUpdate();
 
     /* V/±Ilim 缓起 + 均流下垂：仅闭环充放电态爬坡；均流每拍更新并发布 ISR 电压给定 */
     if (SM_IsClosedLoopActive() != 0U)

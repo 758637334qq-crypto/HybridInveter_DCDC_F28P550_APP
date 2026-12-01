@@ -144,7 +144,7 @@ typedef union
 typedef struct
 {
     /* ① 跨节拍预算 */
-    float  f32InvBatVolt;   /* 1/Vbat；0 = 不可用（BatCurr 输出 0） */
+    float  f32InvBatVolt;   /* 1/Vbat；1ms 预算，供 BatCurr；0 = 不可用 */
     float  f32DisInvE;      /* ▲ 放电前馈：1/(n·Vbat)，100us 预算；0 = 欠压关前馈 */
     float  f32DisRatio;     /* ▲ 放电前馈：电压比 Vset/(n·Vbat)，100us 预算 */
 
