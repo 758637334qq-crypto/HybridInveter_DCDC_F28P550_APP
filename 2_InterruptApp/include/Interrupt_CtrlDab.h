@@ -157,7 +157,6 @@ typedef struct
     /* ① 跨节拍预算 */
     float  f32InvBatVolt;   /* 1/Vbat；1ms 预算，供 BatCurr；0 = 不可用 */
     float  f32DisInvE;      /* ▲ 放电前馈：1/(n·Vbat)，100us 预算；0 = 欠压关前馈 */
-    float  f32DisRatio;     /* ▲ 放电前馈：电压比 Vset/(n·Vbat)，100us 预算 */
 
     /* ② 两桥 AQ 动作值缓存 */
     DabAqLast_t stChgAqBr1;
@@ -204,9 +203,7 @@ typedef struct
 void Dab_Ctrl_InvBatVoltUpdate(void);
 
 /**
- * @brief  ▲ 100us 任务：预算放电前馈慢变量 1/(n·Vbat) 与电压比 Vset/(n·Vbat)
- * @details 电压给定与 10ms 滤波电池电压都是慢变量，100us 预算一次给 ISR 复用；
- *          电池低于 DAB_BAT_VOLT_MIN 时 f32DisInvE 写 0，ISR 自动归零前馈。
+ * @brief  ▲ 100us 任务：预算放电前馈 1/(n·Vbat)；电池欠压写 0
  */
 void Dab_Ctrl_DisFfUpdate100us(void);
 

@@ -40,7 +40,6 @@ volatile ST_DAB_ISR_STATE g_stDabIsrState =
 {
     0.0f,                   /* f32InvBatVolt  : 1/Vbat，0 = 不可用 */
     0.0f,                   /* ▲ f32DisInvE   : 1/(n·Vbat)，0 = 欠压关前馈 */
-    1.0f,                   /* ▲ f32DisRatio  : 电压比 Vset/(n·Vbat) */
     {DAB_PWM_STATE_RESET},  /* stChgAqBr1     : 桥 1 动作值 / 相位 */
     {DAB_PWM_STATE_RESET},  /* stChgAqBr2     : 桥 2 动作值 / 相位 */
     0U,                     /* u16ChgBuckOn   : 压差足够，允许发波 */
@@ -71,23 +70,13 @@ void Dab_Ctrl_InvBatVoltUpdate(void)
     g_stDabIsrState.f32InvBatVolt = (f32VbatTmp >= DAB_BAT_VOLT_MIN) ? __divf32(1.0f, f32VbatTmp) : 0.0f;
 }
 
-/* ▲ 放电前馈慢变量预算（100us 执行）：算出 1/(n·Vbat) 与电压比 r = Vset/(n·Vbat)。
- * 电池欠压时 f32DisInvE 写 0 关前馈；两变量都是慢变 32 位浮点，无需关中断。 */
+/* ▲ 100us：预算 1/(n·Vbat)；欠压写 0。R 由 ISR 用同次 InvE 算。 */
 void Dab_Ctrl_DisFfUpdate100us(void)
 {
     float f32VbatTmp = stADC.BatVolt.Filt.f32Filt10ms;
 
-    if (f32VbatTmp >= DAB_BAT_VOLT_MIN)
-    {
-        float f32InvE = __divf32(1.0f, DAB_TURNS_RATIO * f32VbatTmp);
-
-        g_stDabIsrState.f32DisInvE  = f32InvE;
-        g_stDabIsrState.f32DisRatio = __fmax(Bus.f32Vref * f32InvE, 0.05f);
-    }
-    else
-    {
-        g_stDabIsrState.f32DisInvE = 0.0f;
-    }
+    g_stDabIsrState.f32DisInvE = (f32VbatTmp >= DAB_BAT_VOLT_MIN)
+        ? __divf32(1.0f, DAB_TURNS_RATIO * f32VbatTmp) : 0.0f;
 }
 
 /* 起机会话复位：充/放电锁存虽会在相反工况每拍清零，但同工况停机后再起机
@@ -254,12 +243,6 @@ static inline float Dab_Ctrl_DisFfCalc(float f32Iref)
      * 【优化技巧】：外部慢速任务预先算好倒数，中断内用乘法代替除法，节省 DSP 时钟周期。 */
     const float f32InvE = g_stDabIsrState.f32DisInvE;
 
-    /* 电压落差比：R = Vref / E = 设定母线电压 / 电池折算电压
-     * - R >= 1.0：目标母线比电池高，水往高处抽 (升压 Boost 模式)
-     * - R <  1.0：目标母线比电池低，水往低处放 (降压 Buck 模式)
-     * 【工程设计】：采用母线给定值 Vref 计算，不受实测母线开关纹波干扰，前馈输出更平稳。 */
-    const float f32R    = g_stDabIsrState.f32DisRatio;
-
     /* 【1. 异常与极小电流拦截】
      * 规则：电池没电(InvE <= 0) 或 电流给定连 0.05A 都不到(芝麻大点流)，直接关前馈输出 0.0f。
      * 防御机制：采用 !(A && B) 写法，若浮点数溢出变为 NaN，也能被安全抓捕直接返回 0。 */
@@ -267,6 +250,9 @@ static inline float Dab_Ctrl_DisFfCalc(float f32Iref)
     {
         return 0.0f;
     }
+
+    /* R = Vref/E：跟本拍 InvE 同算；≥1 升压，<1 降压 */
+    const float f32R = __fmax(Bus.f32Vref * f32InvE, 0.05f);
 
 
     /* =========================================================================
