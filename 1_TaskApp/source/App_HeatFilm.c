@@ -101,16 +101,20 @@ void HeatFilm_SetDutyPct(Uint16 pct0to100)
 }
 
 /* =============================================================================================
- * 函数:HeatFilm_Task   (主循环周期调用)
- * 逻辑:Boot/升级态强制关断（进 Boot 后 AA55 停收，hotCmd 会冻在旧值）；
- *      否则上位机热膜命令 ≠ 0 → 使能并保证有占空比；命令 = 0 → 全部关断
+ * 函数:HeatFilm_Task   (主循环 1ms 周期调用)
+ * 逻辑:进 Boot/升级态，或者串口掉线（FAULT_BIT_SCI 或连续 10s 没收到 0x00 帧）时，
+ *      清掉残留加热命令并关掉加热膜，防失联干烧；否则按上位机热膜命令开/关。
  * ============================================================================================= */
 void HeatFilm_Task(void)
 {
-    /* 进 Boot 后不再解析 AA55，hotCmd 可能冻在 1；升级态必须保持加热膜关断 */
+    /* 进 Boot/升级态，或串口失联（报 SCI 故障或 0x00 空闲够到 10s）：
+     * 清掉残留 hotCmd 并关加热膜，等重新收到 ARM 0x00 帧再允许加热。 */
     if ((stBootProto.u16BootModeEn != 0U) ||
-        (stBootProto.u16FlashUpdateFlag != 0U))
+        (stBootProto.u16FlashUpdateFlag != 0U) ||
+        ((stFault.slow & FAULT_MASK(FAULT_BIT_SCI)) != 0UL) ||
+        (UartProto_CmdIdleMs() >= ((Uint32)FAULT_SCI_TIMEOUT_N * 5UL)))
     {
+        UartProto_ClearHotCmd();
         HeatFilm_Off();
         return;
     }

@@ -59,16 +59,12 @@
 
 /*
  * 1ms 任务一阶低通：y += NEW * (x - y)（保证稳态直流增益严格为 1）
- * NEW = 1-exp(-Ts/τ)，OLD = 1-NEW，Ts = 1ms
+ * NEW = 1-exp(-Ts/τ)，Ts = 1ms
  */
 #define ADC_DAB_FILT_1MS_NEW     (0.63212f)   /* τ=1ms */
-#define ADC_DAB_FILT_1MS_OLD     (0.36788f)
 #define ADC_DAB_FILT_10MS_NEW    (0.09516f)   /* τ=10ms */
-#define ADC_DAB_FILT_10MS_OLD    (0.90484f)
 #define ADC_DAB_FILT_100MS_NEW   (0.009950f)  /* τ=100ms */
-#define ADC_DAB_FILT_100MS_OLD   (0.990050f)
 #define ADC_DAB_FILT_400MS_NEW   (0.002497f)  /* τ=400ms */
-#define ADC_DAB_FILT_400MS_OLD   (0.997503f)
 
 /** 四档一阶低通状态：1ms 任务用同一瞬时值并行推进 */
 typedef struct {

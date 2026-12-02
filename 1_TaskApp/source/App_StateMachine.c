@@ -617,21 +617,18 @@ static void Handle_Init(void)
  *       直接冷启进 RAMP_CLOSE。
  * 参数：无
  * 返回：无(void)
- * 备注：前 19 拍只统计"母线 < 设定值"命中几次,窗不满直接返回 —— 给采样和陷波
+ * 备注：前 19 拍只统计"母线 > 设定值 + 8V"命中几次,窗不满直接返回 —— 给采样和陷波
  *       留建立时间。第 20 拍判方向,三级优先:
  *       a. 强制/CAN 外部指令,人和上位机最大;
  *       b. 禁向评估: Ctrl_CalcGiven()(和冷启、1ms 的 sLimitSealSynth 同源),
  *          包含设定不到 0.5A 和充电降额/电池限压;单边被禁就直接定另一边,
  *          两边都禁或两边都能用,落到 c;
- *       c. 电压多数票: 窗里 ≥15/20 拍欠压就放电,不然就充电。
+ *       c. 电压多数票: 窗里 ≥15/20 拍满足 vBus > Vset + 8V 就充电,不然就放电。
  *       判完写 workMode、清 CAN 指令、清票,StartClosedLoop(mode, 0) 冷启,
  *       直接进 RAMP_CLOSE。
- *       判向基准别和在线换向混: 预检是一次性判方向,没有"当前方向"可回差,
- *       所以不要 ±20V 滞回带,抗噪靠 15/20 多数票;在线换向 100µs 判一次,
- *       必须有 ±20V 带,不然两个方向乒乓。
- *       倾向是"持续欠压才放电,不然充电": 母线一直低于设定说明缺电,要电池顶上;
- *       票不够说明母线本身有能量,判充电只是往母线灌,判错代价小。
- *       precheckLowCnt 记的是"命中次数",不是连续计数,和换向票"断一拍清 0"不同,
+ *       倾向是"明显偏高(> Vset + 8V)才判充电,其余默认放电": 等于或略高于设定值时
+ *       直接按放电起步待命,避免空载母线刚好等于设定值时误进充电。
+ *       precheckChgCnt 记的是"命中次数",不是连续计数,和换向票"断一拍清 0"不同,
  *       窗里的毛刺它不管,靠多数票门槛兜。
  *----------------------------------------------------------------------------*/
 static void Handle_Precheck(void)
@@ -644,10 +641,10 @@ static void Handle_Precheck(void)
     float f32Dis;
     float f32Chg;
 
-    /* 窗里统计: 母线比设定低就记一笔放电票。这里故意不留死区, 原因见上面备注 */
-    if (vBus < (f32Vset))
+    /* 窗里统计: 母线高出设定 8V 以上才记一笔充电票; 等于或不超过 Vset+8V 不记票(默认走放电) */
+    if (vBus > (f32Vset + SM_V_PRECHECK_CHG_BAND))
     {
-        RunState.precheckLowCnt++;
+        RunState.precheckChgCnt++;
     }
 
     if (++RunState.stateTick < SM_N_PRECHECK_WIN)         /* ① 40ms 的窗还没满, 接着记 */
@@ -673,16 +670,16 @@ static void Handle_Precheck(void)
         }
         else                                              /* ②c 两边都能用(或都禁), 看电压多数票 */
         {
-            workMode = (RunState.precheckLowCnt >= SM_N_PRECHECK_TH)
-                     ? (Uint16)WORK_MODE_DISCHARGE        /* 20 拍里有 15 拍以上欠压, 放 */
-                     : (Uint16)WORK_MODE_CHARGE;          /* 不够就充 */
+            workMode = (RunState.precheckChgCnt >= SM_N_PRECHECK_TH)
+                     ? (Uint16)WORK_MODE_CHARGE           /* 20 拍里有 15 拍以上 > Vset+8V, 充 */
+                     : (Uint16)WORK_MODE_DISCHARGE;       /* 不够就默认放 */
         }
     }
 
     RunState.workMode = workMode;                         /* ③ 方向定下来 */
     RunState.curLowSealing = u16Seal;
     RunState.canCmd = CAN_CMD_NONE;                       /*    CAN 指令用掉了 */
-    RunState.precheckLowCnt = 0U;                         /*    票清掉, 下一趟从头数 */
+    RunState.precheckChgCnt = 0U;                         /*    票清掉, 下一趟从头数 */
 
     /* 起机不从 STANDBY 过: 把这一拍算好的给定直接传下去, 走 RampInitCold 进 RAMP_CLOSE */
     SM_StartClosedLoop(workMode, 0U, f32Dis, f32Chg);     /* 冷启播种, 这条不清禁向位 */
@@ -715,7 +712,7 @@ static void Handle_Relay(void)
 
     /* 两边压差: VM 100ms 滤波对 PCS 100ms 滤波, 同一滤波档好比较。母线到底接没接通, 就看它 */
     vDiff = fabsf(stADC.VmBusVolt.Filt.f32Filt100ms - stADC.PcsBusVolt.Filt.f32Filt100ms);
-    if (CfgParam.SysCmd.bit.openTest == 1U)
+    if (SysCmd.bit.openTest == 1U)
     {
         vDiff = 0.0f;                                     /* openTest: 压差检查旁路掉 */
     }
@@ -753,7 +750,7 @@ static void Handle_Gpio(void)
     }
 
     AppGpio_DrvEnSet(1U);                                 /* 放开 PWM 驱动电源 */
-    RunState.precheckLowCnt = 0U;                         /* 预检票数清 0 */
+    RunState.precheckChgCnt = 0U;                         /* 预检票数清 0 */
     SM_EnterState(SM_STATE_PRECHECK);                     /* 去 PRECHECK 判方向 */
 }
 
@@ -848,7 +845,7 @@ void SM_Step_2ms(void)
 
     RunState.staFlag.all = (Uint16)(1U << (Uint16)RunState.state);  /* ③ 上位机看的位图 */
 
-    if ((CfgParam.SysCmd.bit.openTest != 0U) || (RunState.state == SM_STATE_RUN))
+    if ((SysCmd.bit.openTest != 0U) || (RunState.state == SM_STATE_RUN))
     {
         RunState.openTestTime++;                          /* ④ 发波时长计数 */
     }

@@ -1181,7 +1181,7 @@ static inline void Dab_Ctrl_fun(Uint16 u16IsCharge)
     }
 
     /* ② 开环测试 vs ③ 闭环控制 + 方向封波门 */
-    u16OpenTest = CfgParam.SysCmd.bit.openTest;
+    u16OpenTest = SysCmd.bit.openTest;
     if (u16OpenTest != 0U)
     {
         f32D0 = CfgParam.OpenLoopDuty * 0.001f;             /* 0.1% → 0~1 */

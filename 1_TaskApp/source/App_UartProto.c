@@ -261,10 +261,10 @@ static void sCmd00Run(const uint16_t *d)
     cmd.bit.onoffcmd      = ctrl & 0x01U;
     sstBmsData.u16HotCmd          = (ctrl >> 1) & 0x01U;
     cmd.bit.ReCharForce   = (ctrl >> 2) & 0x03U;
-    cmd.bit.standby       = (ctrl >> 4) & 0x01U;
-    sstBmsData.u16Phase           = (ctrl >> 5) & 0x01U;   /* 预留：0单相 1三相 */
+    cmd.bit.standby       = (ctrl >> 4) & 0x01U;               /* 预留，暂时没有用（状态机不读这位） */
+    sstBmsData.u16Phase           = (ctrl >> 5) & 0x01U;       /* 预留：0单相 1三相 */
     cmd.bit.clearfaultcmd = (ctrl >> 6) & 0x01U;
-    cmd.bit.ReCharDcdcOn  = ((ctrl >> 7) & 0x01U) ? 0U : 1U;   /* bit7 禁止放电：1 → 关放电使能 */
+    cmd.bit.ReCharDcdcOn  = ((ctrl >> 7) & 0x01U) ? 0U : 1U;   /* 预留，暂时没有用（bit7 禁止放电，控制层暂未接入） */
 
     /* 运行模式 mode（协议 4.1.2）：
      * bit0 TestCmd | bit1 BmsMode | bit2 bClearFault | bit3 bAdj | bit4 upboot，其余保留填 0 */

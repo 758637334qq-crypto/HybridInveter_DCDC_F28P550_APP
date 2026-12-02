@@ -80,8 +80,9 @@ typedef enum
 #define SM_V_MODE_BAND_LO             (10.0f)       /**< 放→充：母线电压比设定电压高出 10V 以上，才开始数票 */
 #define SM_V_MODE_BAND                (20.0f)       /**< 充→放：母线电压比设定低 20V 直接 300µs 切放电 / 放→充：1ms 参考带 */
 
+#define SM_V_PRECHECK_CHG_BAND        (8.0f)        /**< 预检判充电偏置：母线电压高出设定 8V 以上（vBus > Vset + 8V）才记充电票，默认走放电 */
 #define SM_N_PRECHECK_WIN             (20U)         /**< 预检滑动窗一共 20 拍(40ms) */
-#define SM_N_PRECHECK_TH              (15U)         /**< 20 拍的窗里凑够 15 拍「PCS 小于设定值」就判放电（不设死区，靠多数票压住偶发抖动） */
+#define SM_N_PRECHECK_TH              (15U)         /**< 20 拍的窗里凑够 15 拍「vBus > Vset + 8V」就判充电，不够就判放电 */
 #define SM_N_IREF_SWITCH              (4U)          /**< RUN：电流给定换向要连数 4 拍(400µs)才算确认（两个方向现在一样长；以后要不一样再拆成两个宏） */
 #define SM_N_VOLT_TO_DISCH            (3U)          /**< RUN：充→放 电压比设定低 20V 时，连数 3 拍(300µs)就切放电 */
 
@@ -177,7 +178,7 @@ typedef struct
      *           都清零，所以 50s 是「单个状态连续停留」的上限，不是整趟起机的累计时间。 */
     Uint16     softStartArmed;
     Uint16     relayStable;                         /**< RELAY 状态里压差连续平稳的计数（和超时计时各走各的，不能塞进 stateTick） */
-    Uint16     precheckLowCnt;                      /**< 预检窗里「电压偏低」命中的次数（只是计数，不是计时） */
+    Uint16     precheckChgCnt;                      /**< 预检窗里「母线 > 设定 + 8V」命中的次数（只是计数，不是计时） */
 
     Uint16     irefDebounce;                        /**< RUN 换向数拍①：给定方向反了、而且这个方向的电流已经退光（充电 iAct>-0.5A / 放电 iAct<0.5A），连数 4 拍(400µs) 才算确认换向 */
     Uint16     voltDebounce;                        /**< RUN 换向数拍②：充→放 电压比设定低 20V 连数 3 拍(300µs)就切；放→充 电压高过设定 10V 才开始数票，差得越多数得越快，5ms~0.5ms 数满 */

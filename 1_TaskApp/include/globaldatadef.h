@@ -103,9 +103,9 @@ extern volatile SCANMES sCanMes;
 typedef struct
 {
     Uint16 onoffcmd:1;      /* 开关机命令：1=开机，0=关机 */
-    Uint16 standby:1;       /* 待机命令 */
-    Uint16 CharDcdcOn:1;    /* 充电 DCDC 使能 */
-    Uint16 ReCharDcdcOn:1;  /* 放电 DCDC 使能 */
+    Uint16 standby:1;       /* 待机命令（预留，暂时没有用） */
+    Uint16 CharDcdcOn:1;    /* 充电 DCDC 使能（预留，暂时没有用） */
+    Uint16 ReCharDcdcOn:1;  /* 放电 DCDC 使能（预留，暂时没有用） */
     Uint16 faultcmd:1;      /* 远程故障注入：1=置故障 */
     Uint16 clearfaultcmd:1; /* 清除故障命令 */
     Uint16 openTest:1;      /* 开环发波工程测试模式 */

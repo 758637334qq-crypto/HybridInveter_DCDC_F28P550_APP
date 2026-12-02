@@ -83,8 +83,9 @@ typedef char RetryWinCheck_t[((FAULT_N_SHORT_LOCK_WIN <= 65535U) &&
 #define FAULT_FAST_IMB_N           (300U)     /* 不平衡确认 300 拍（远宽于 OV/OC，防瞬态误锁） */
 #define FAULT_FAST_REC_N           (1000U)    /* 快保护恢复延时 1000 拍 × 5ms = 5s */
 
-/* 运行请求直接读 CfgParam.SysCmd（与 SM_SyncSysCmd 合成的 shutdown = onoffcmd || openTest 同源） */
-#define FAULT_OPEN_TEST()          (CfgParam.SysCmd.bit.openTest != 0U)
+/* 开环测试统一读运行侧镜像 SysCmd.bit.openTest（与状态机、ISR 同源）；
+ * 运行请求 FAULT_RUN_REQ 仍与 SM_SyncSysCmd 合成的 shutdown = onoffcmd || openTest 对齐 */
+#define FAULT_OPEN_TEST()          (SysCmd.bit.openTest != 0U)
 #define FAULT_RUN_REQ()            ((CfgParam.SysCmd.bit.onoffcmd != 0U) || FAULT_OPEN_TEST())
 
 /* ==========================================================================

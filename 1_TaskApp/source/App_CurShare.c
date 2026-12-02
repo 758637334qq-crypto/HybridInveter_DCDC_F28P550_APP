@@ -65,13 +65,9 @@
 #define CUR_SHARE_DROOP_RD_LO       (0.20f)     /* Ω，≤10A */
 #define CUR_SHARE_DROOP_RD_HI       (0.60f)     /* Ω，>10A */
 #define CUR_SHARE_DROOP_MAX_V       (8.0f)      /* 下垂幅值封顶，避免大电流时补偿继续加大 */
-/* trim：I 环 @200ms。原设计是 |err| 大时加大 Ki（非线性积分），该写法在函数里已注释掉，
- * 当前等效 Ki 固定 0.08；下面 KI_BOOST、I_MAX 只服务于那段注释掉的代码，
- * 改参数时别以为它们还在起作用。 */
+/* trim：固定增益 I 环 @200ms，Ki 固定 0.08 V/A。 */
 #define CUR_SHARE_TRIM_KI           (0.08f)     /* V/A / 200ms（0.08=0.04×2，保持原积分速率） */
-#define CUR_SHARE_TRIM_KI_BOOST     (0.004f)    /* V/A²：×|err| */
 #define CUR_SHARE_TRIM_MAX_V        (4.0f)      /* 电压修正 ±4V */
-#define CUR_SHARE_I_MAX             (20.0f)
 #define CUR_SHARE_DROOP_STEP_V      (0.6f)      /* 下垂每 1ms 最多走 0.6V */
 #define CUR_SHARE_TRIM_STEP_V       (0.04f)     /* trimOut 每 1ms 最多走 0.04V */
 #define CUR_SHARE_AVER_DIV          (4U)        /* 50ms×4 = 200ms 均流窗口 */

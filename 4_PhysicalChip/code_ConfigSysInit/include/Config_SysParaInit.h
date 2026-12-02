@@ -65,7 +65,7 @@ Writer:			zy									                                            	*
  *   E = 8.2/3094 = 0.002650290885585，F = 1 → K = E
  *   Vadc = Vbus × K
  *   VOLT_RATIO = ADC_V_PER_CODE / K ≈ 0.27635528 V/码
- *   满幅约 3.0/K ≈ 1131.95 V；OVP 530 V → DAC码 ≈ 530/VOLT_RATIO ≈ 1918
+ *   满幅约 3.0/K ≈ 1131.95 V；CMPSS OVP 530 V 按 VDDA=3.3 V 算，DAC码 ≈ 1744（见 ConfigChip_CmpssInit.h）
  * -------------------------------------------------------------------------- */
 #define VMBUS_SENSE_K           (0.002650290885585f)     /* 实际比例 K = E×F */
 #define VMBUS_SENSE_GAIN        (VMBUS_SENSE_K)
