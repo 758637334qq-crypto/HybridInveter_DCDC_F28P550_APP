@@ -259,7 +259,7 @@ static void SM_StartClosedLoop(Uint16 u16Mode, Uint16 u16IsSwitch,
     }
     else
     {
-        Ctrl_RampInitCold(f32Vbus, f32ColdDis, f32ColdChg);
+        Ctrl_RampInitCold(u16Mode, f32Vbus, f32ColdDis, f32ColdChg);
     }
 
     /* 先复核 → 再 Start 清 OST → 清完立刻再复核。中间那道就是 TZCLR 窄缝。

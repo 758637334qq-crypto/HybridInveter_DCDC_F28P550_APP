@@ -11,8 +11,8 @@
  *
  * 任务接口（本模块零依赖 RunState / CurShare，编排由状态机与 Task_1ms 完成）：
  *   Ctrl_Init           INIT 复位斜坡、外环与两路内环/发波
- *   Ctrl_SetMode        封波关中断窗装工况与放电 PI 系数，并清内环/发波
- *   Ctrl_CalcGiven      合成有效电流限值并返回禁向位图（含功率降额与硬上限）
+ *   Ctrl_SetMode        封波关中断窗装工况，并清两路内环/发波记忆
+ *   Ctrl_CalcGiven      合成有效电流限值并返回禁向位图（含 8200W 功率降额与 20A 硬上限）
  *   Ctrl_RampStep1ms    闭环 1ms 步进：读配置推斜坡，返回禁向位图
  *   Ctrl_RampDone       电压和两向电流限值是否都到位
  *   Ctrl_RampInitCold   冷启播种：清 Bus + 装 Ramp（放电≤10A / 充电≥−2A）
@@ -27,10 +27,11 @@
 /*==============================================================================
  * 变压器、母线电压范围与整机电流硬上限
  *============================================================================*/
-#define DAB_TURNS_RATIO       (8.0f)      /* 匝比 n：高压 400V / 低压 50V */
+#define DAB_TURNS_RATIO       (14.0f)     /* 匝比 n：高压/低压。电池 22~26V 机型从 8 改到 14；E=n·Vbat，充电压差、放电前馈、SR 都用它 */
 #define DAB_VOLT_MIN          (360.0f)    /* 闭环电压下限(V)，再低会倒灌 */
 #define DAB_VOLT_MAX          (450.0f)    /* 闭环电压上限(V) */
 #define DAB_CURR_LIMIT        (20.0f)     /* 整机母线电流给定硬上限(A)：由 Ctrl_CalcGiven 收口 */
+/* 整机限功率 DAB_POWER_LIMIT / 充电功率 DAB_CHARGE_POWER_MAX 在 App_DabModel.h */
 
 /*==============================================================================
  * 工况
@@ -63,7 +64,7 @@ typedef struct
 
 /*==============================================================================
  * 电流内环（每路一份）
- * Δu = K1·e(k) − K2·e(k−1)，K1 = Kp + Ki·Ts，K2 = Kp，结果累加在 f32Out。
+ * 增量式 PI 系数固定走宏（放电 DAB_DISCHARGE_K1/K2，充电 DAB_CHARGE_K1/K2），不存本结构体。
  * 占空比前馈叠在电流环输出上：放电为模型反解 u_ff，充电为开方 d_ff。发波占空比在 ST_DAB_DUTY。
  * 放电 PI 输出上限不随路/随工况变化，固定在宏 DAB_DIS_U_MAX（App_DabModel.h），本结构体不存。
  *============================================================================*/
@@ -73,9 +74,6 @@ typedef struct
     float  f32Err1;                        /* 上一拍误差 */
 
     float  f32Out;                         /* 充电：电流修正(A)；放电：增量 PI 校正 */
-
-    float  f32K1;                          /* Kp + Ki·Ts */
-    float  f32K2;                          /* Kp */
 
     float  f32DutyFf;                      /* 占空比前馈：放电 u_ff；充电直接存本拍实际占空比（CAN 观测用） */
 
@@ -131,7 +129,7 @@ Uint16 Ctrl_CalcGiven(float *pf32Dis, float *pf32Chg); /* 有效电流限值 + �
 Uint16 Ctrl_RampStep1ms(void);                         /* 闭环 1ms 步进：读配置推斜坡，返回禁向位图 */
 Uint16 Ctrl_RampDone(void);                            /* 1：电压和两向限值都到位 */
 
-void   Ctrl_RampInitCold(float f32VoltFbk, float f32Dis, float f32Chg);   /* 冷启播种 */
+void   Ctrl_RampInitCold(Uint16 workMode, float f32VoltFbk, float f32Dis, float f32Chg); /* 冷启播种 */
 void   Ctrl_RampInitSwitch(float f32VoltFbk, float f32Dis, float f32Chg); /* 换向播种 */
 
 #endif /* APP_CTRL_DATA_H */

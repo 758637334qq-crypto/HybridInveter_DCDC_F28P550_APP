@@ -20,7 +20,7 @@ static inline Int16 sF32ToI16Sat(float f)
 
 /**
  * @brief  汇总 ADC 采样、环路控制量、设定/限制、运行状态与告警，写入 g_CanMon
- * @note   5ms 周期调用；定标统一为 dV=0.1V、cA=0.01A、dC=0.1℃、W=1W
+ * @note   5ms 调一次。低压侧电流用 dA=0.1 A，其他电流用 cA=0.01 A。
  */
 void Update_CanMon(void)
 {
@@ -32,7 +32,7 @@ void Update_CanMon(void)
     g_CanMon.ADC.vbus1_dV        = F_TO_DV(stADC.BusVolt1.f32IsrResult);    /* 高压母线 1 */
     g_CanMon.ADC.vbus2_dV        = F_TO_DV(stADC.BusVolt2.f32IsrResult);    /* 高压母线 2 */
     g_CanMon.ADC.vmBus_dV        = F_TO_DV(stADC.VmBusVolt.f32IsrResult);  /* 继电器 VM */
-    g_CanMon.ADC.sampleIr_cA     = F_TO_CA(stADC.BatCurr.Filt.f32Filt1ms); /* 低压侧电流粗估（1ms 滤波） */
+    g_CanMon.ADC.sampleIr_dA     = sF32ToI16Sat(stADC.BatCurr.Filt.f32Filt1ms * 10.0f); /* 低压侧电流粗估（1ms 滤波，0.1 A/码） */
     g_CanMon.ADC.iout1_cA        = F_TO_CA(stADC.BusCurr1.f32IsrResult);    /* 输出电流 1 */
     g_CanMon.ADC.iout2_cA        = F_TO_CA(stADC.BusCurr2.f32IsrResult);    /* 输出电流 2 */
 

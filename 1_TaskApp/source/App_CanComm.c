@@ -426,7 +426,7 @@ static const Uint16 c_TeleCh[] =
 {
     TE(TELE_PAIR,  ADC.vbat_dV),                 /* 0x00 电池电压。低 16 位是 vbat_dV，高 16 位是紧挨着的下一格 */
     TE(TELE_PAIR,  ADC.vbus1_dV),                /* 0x01 母线 1 电压，同样是相邻两格拼成 32 位 */
-    TE(TELE_PAIR,  ADC.vmBus_dV),                /* 0x02 mBus 母线电压 */
+    TE(TELE_PAIR,  ADC.vmBus_dV),                /* 0x02 低半字是母线电压，高半字是低压侧电流（有符号，0.1 A/码） */
     TE(TELE_PAIR,  ADC.iout1_cA),                /* 0x03 输出 1 电流 */
     TE(TELE_PAIR,  ADC.pout1_W),                 /* 0x04 输出 1 功率 */
     TE(TELE_PAIR,  ADC.tempInductor_dC),         /* 0x05 电感温度 */

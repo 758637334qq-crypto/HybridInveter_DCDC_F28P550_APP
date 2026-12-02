@@ -17,30 +17,21 @@
 #define DAB_CHG_TBPRD       (1500U)        /* 50 kHz */
 #define DAB_DIS_TBPRD       (1250U)        /* 60 kHz */
 
-/* 充电开关频率联动防呆：App_DabModel.h 中 DAB_CHARGE_KFL(1.75f)、
+/* 充电开关频率联动防呆：App_DabModel.h 中 DAB_CHARGE_KFL(1.25f=50kHz×25µH)、
  * DAB_CHARGE_ALPHA_I、DAB_CHARGE_WZ_I_TS 均按 50 kHz(20us) 写死。
- * 调整 DAB_CHG_TBPRD 改频时，必须同步修改上述三个宏，否则此处编译报错。 */
+ * 25µH 是漏感折到高压侧 + 谐振电感；改频或改感时，这三个宏都要跟着改，否则此处编译报错。 */
 #define DAB_CHG_FS_HZ         (DAB_TBCLK_FREQ_HZ / (2UL * (unsigned long)DAB_CHG_TBPRD))
 _Static_assert(DAB_CHG_FS_HZ == 50000UL,
                "DAB_CHG_TBPRD changed: update DAB_CHARGE_KFL / DAB_CHARGE_ALPHA_I / DAB_CHARGE_WZ_I_TS in App_DabModel.h");
 
-#define DAB_DUTY_MIN        (0.060f)
-#define DAB_D_MIN           DAB_DUTY_MIN
+#define DAB_DUTY_MIN        (0.030f)       /* 最短脉宽占空比：充电 50 kHz 下 0.6 µs（CMP=90）。不到它就不发；改小前看 S2/S4 门极能不能完整开通。旧值 0.060 */
 #define DAB_CHG_D_TOP_MILLI (450U)         /* 固定发波占空比整数源(×1000)，供 C 层静态断言用 */
 #define DAB_CHG_D_TOP       ((float)DAB_CHG_D_TOP_MILLI / 1000.0f)  /* 0.450 */
-#define DAB_CHG_D_LOW_MIN   DAB_DUTY_MIN
 /* 充电变量脉冲（HV 下管 S2/S4 后沿）占空比上限：必须 < DAB_CHG_D_TOP(0.45)，
  * 差值决定续流窗口 = (0.45-d)·2·Th。0.430 → 窗口 0.4us，恰覆盖近匹配点
  * 最大电流衰减尾(t2≈0.2us)；驱动关断延时+死区若超过 0.4us 需回退到 0.42。 */
 #define DAB_CHG_D_LOW_MAX_MILLI (430U)     /* 变量脉冲占空比上限整数源(×1000) */
 #define DAB_CHG_D_LOW_MAX   ((float)DAB_CHG_D_LOW_MAX_MILLI / 1000.0f)  /* 0.430 */
-#define DAB_CHG_D_SR_MAX    (0.450f)
-#define DAB_DIS_D_MIN       (0.450f)
-#define DAB_DIS_D_MAX       (0.567f)
-#define DAB_DIS_D_HV_MIN    DAB_DIS_D_MIN
-#define DAB_DIS_D_HV_MAX    DAB_DIS_D_MAX
-#define DAB_DIS_D_LV        (0.440f)
-#define DAB_DIS_D_LV_MAX    DAB_DIS_D_LV
 
 
 extern volatile Uint16 g_u16DabPwmTicks100us; /* 当前载波下 100us 的 PWM 拍数 */

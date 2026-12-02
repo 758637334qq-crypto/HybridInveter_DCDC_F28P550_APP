@@ -22,8 +22,8 @@
 #define FAULT_VBUS_SHORT_RAMP_MIN  (80.0f)     /* 斜坡电压给定超过此值才判母线短路 */
 #define FAULT_IBUS_OV              (30.0f)     /* 母线过流触发：|Ibus1+Ibus2| > 阈值 */
 #define FAULT_IBUS_OV_REC          (25.0f)     /* 母线过流恢复（迟滞 5A） */
-#define FAULT_POWER_OV             (4740.0f)   /* 母线功率过限触发（滤波功率，W） */
-#define FAULT_POWER_REC            (4000.0f)   /* 母线功率过限恢复 */
+#define FAULT_POWER_OV             (8800.0f)   /* 母线功率过限触发（滤波功率，W）；控制侧限 8200W，留裕量 */
+#define FAULT_POWER_REC            (8000.0f)   /* 母线功率过限恢复（低于限功率，便于限流后清故障） */
 #define FAULT_I_SHORT_LO           (1.0f)      /* 短路动态阈值钳位下限：lim = |Iref|-2，见 Fault_Short */
 #define FAULT_I_SHORT_HI           (4.0f)      /* 短路动态阈值钳位上限 */
 #define FAULT_I_STUCK              (1.0f)      /* 关断电流异常门限：停机后 100ms 滤波电流 */

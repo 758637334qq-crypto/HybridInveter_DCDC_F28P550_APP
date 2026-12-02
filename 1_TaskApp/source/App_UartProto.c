@@ -125,7 +125,7 @@ static const ST_UART_TX_MAP sstTxMap[] =
 {
     { 0x40U, { &g_CanMon.ADC.vbat_dV, &g_CanMon.ADC.vbusPcs_dV,
                &g_CanMon.ADC.vbus1_dV, &g_CanMon.ADC.vbus2_dV } },
-    { 0x41U, { &g_CanMon.ADC.vmBus_dV, (const uint16_t *)&g_CanMon.ADC.sampleIr_cA,
+    { 0x41U, { &g_CanMon.ADC.vmBus_dV, (const uint16_t *)&g_CanMon.ADC.sampleIr_dA,
                (const uint16_t *)&g_CanMon.ADC.iout1_cA, (const uint16_t *)&g_CanMon.ADC.iout2_cA } },
     { 0x42U, { (const uint16_t *)&g_CanMon.ADC.pout1_W, (const uint16_t *)&g_CanMon.ADC.pout2_W,
                (const uint16_t *)&g_CanMon.ADC.tempInductor_dC, (const uint16_t *)&g_CanMon.ADC.tempAmbient_dC } },

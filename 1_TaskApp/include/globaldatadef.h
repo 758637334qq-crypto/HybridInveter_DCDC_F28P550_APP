@@ -181,7 +181,7 @@ typedef struct
         Uint16  vbus1_dV;         /* 高压母线 1              [0.1V]  */
         Uint16  vbus2_dV;         /* 高压母线 2              [0.1V]  */
         Uint16  vmBus_dV;         /* 继电器 VM(VMBUS_ADC)    [0.1V]  */
-        Int16   sampleIr_cA;      /* 采样电流            [0.01A] */
+        Int16   sampleIr_dA;      /* 低压侧电流粗估      [0.1A] */
         Int16   iout1_cA;         /* 输出电流 1          [0.01A] */
         Int16   iout2_cA;         /* 输出电流 2          [0.01A] */
         Int16   pout1_W;          /* 输出功率 1          [W]     */

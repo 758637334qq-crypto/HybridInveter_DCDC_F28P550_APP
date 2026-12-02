@@ -170,26 +170,20 @@ static inline void sRampWrite(float f32V, float f32Pos, float f32Neg,
  *============================================================================*/
 /*------------------------------------------------------------------------------
  * 函数：sBridgeResetOne
- * 说明：复位一路桥：清内环记忆、清发波记忆、装增益。封波时调用。
- * 参数：pstPi — 这一路的内环状态（给定/误差/输出/增益/抗饱和标志）
+ * 说明：复位一路桥：把内环记忆和发波记忆全清成 0。封波时调用。
+ * 参数：pstPi — 这一路的内环状态（给定/误差/输出/前馈/抗饱和标志）
  *       pstDuty — 这一路的发波记忆（占空比/SR 使能与计数）
- *       f32K1 — 增量式 PI 的 K1 = Kp + Ki·Ts
- *       f32K2 — 增量式 PI 的 K2 = Kp
  * 返回：无
- * 备注：增量式 PI 的式子是 Δu = K1·e(k) − K2·e(k−1)。充电装 K1=K2=0，是故意让 PI 通道闭嘴，占空比全靠前馈。
+ * 备注：充/放电增量式 PI 系数都在 App_DabModel.h 里用宏定死，这里不再装增益。
  *----------------------------------------------------------------------------*/
-static void sBridgeResetOne(volatile ST_DAB_PI *pstPi, volatile ST_DAB_DUTY *pstDuty,
-                            float f32K1, float f32K2)
+static void sBridgeResetOne(volatile ST_DAB_PI *pstPi, volatile ST_DAB_DUTY *pstDuty)
 {
     pstPi->f32Ref     = 0.0f;
     // 电流给定清 0：封波期间不许留任何电流指令。
     pstPi->f32Err1    = 0.0f;
     // 上一拍误差清 0：不清的话第一拍 Δu 会带进旧的 e(k−1)，产生跳变。
     pstPi->f32Out     = 0.0f;
-    // 内环输出（累计的占空比校正量）清 0。
-    pstPi->f32K1      = f32K1;
-    // 按当前工况装增益：充电装 0，放电装 Kp 那套。
-    pstPi->f32K2      = f32K2;
+    // 内环输出（累计的校正量）清 0。
     pstPi->f32DutyFf  = 0.0f;
     // 占空比前馈清 0：防止上一段的模型反解值直接拿去发波。
     pstPi->u16DutySat = 0U;
@@ -209,16 +203,15 @@ static void sBridgeResetOne(volatile ST_DAB_PI *pstPi, volatile ST_DAB_DUTY *pst
 
 /*------------------------------------------------------------------------------
  * 函数：sBridgeResetBoth
- * 说明：两路桥用同一套增益、同一拍一起复位。
- * 参数：f32K1 — 增量式 PI 的 K1，两路共用
- *       f32K2 — 增量式 PI 的 K2，两路共用
+ * 说明：两路桥在同一拍一起清记忆。
+ * 参数：无
  * 返回：无
- * 备注：必须同参数、同拍清。分开清会让两桥出力不对称。
+ * 备注：必须同拍清。分开清会让两桥出力不对称。
  *----------------------------------------------------------------------------*/
-static void sBridgeResetBoth(float f32K1, float f32K2)
+static void sBridgeResetBoth(void)
 {
-    sBridgeResetOne(&stDabPi0, &stDabDuty0, f32K1, f32K2);
-    sBridgeResetOne(&stDabPi1, &stDabDuty1, f32K1, f32K2);
+    sBridgeResetOne(&stDabPi0, &stDabDuty0);
+    sBridgeResetOne(&stDabPi1, &stDabDuty1);
 }
 
 /*------------------------------------------------------------------------------
@@ -263,47 +256,58 @@ void Ctrl_Init(void)
     // 外环 Vref 贴 360V，其余清零。
     g_CtrlBusRef_V = DAB_VOLT_MIN;
     // 先直接贴一个安全值给 ISR，不等 Task_1ms 发布。
-    sBridgeResetBoth(0.0f, 0.0f);
-    // 两路增益装 0：初始化阶段内环不产生任何校正量。
+    sBridgeResetBoth();
+    // 两路内环和发波记忆一起清成 0。
 }
 
 /*------------------------------------------------------------------------------
  * 函数：Ctrl_SetMode
- * 说明：切工况专用：改 u16IsCharge，并给两路内环装对应增益、清掉内环和发波记忆。
- * 参数：workMode — 目标工况；只有 WORK_MODE_CHARGE 走充电分支，其它任何值都当放电
+ * 说明：切工况专用：改 u16IsCharge，并把两路内环和发波记忆清成 0。
+ * 参数：workMode — 目标工况；只有 WORK_MODE_CHARGE 记成 1（充电），其它值都记成 0（放电）
  * 返回：无
- * 备注：必须在「已封波且关了中断」的窗口里调。跑到一半被 ISR 打断，会给出半套参数。
+ * 备注：必须在「已封波且关了中断」的窗口里调。充/放电 PI 系数均用编译期宏，这里只切工况和清记忆。
  *----------------------------------------------------------------------------*/
 void Ctrl_SetMode(Uint16 workMode)
 {
-    if (workMode == (Uint16)WORK_MODE_CHARGE)
-    {
-        stDabParam.u16IsCharge = 1U;
-        // 标记充电：ISR 据此走充电分支（符号、占空比算法都变）。
-        sBridgeResetBoth(0.0f, 0.0f);
-        // 充电段 K1=K2=0：内环不做增量 PI，占空比由前馈（开方）直接给，所以「清 0」不是漏配，是故意让 PI 通道闭嘴。
-    }
-    else
-    {
-        stDabParam.u16IsCharge = 0U;
-        // 其它任何值都当放电处理（只有 CHARGE 是特例）。
-        sBridgeResetBoth(DAB_DISCHARGE_KP + DAB_DISCHARGE_KI_TS, DAB_DISCHARGE_KP);
-        // 放电装增量式 PI：K1 = Kp + Ki·Ts = 0.002 + 0.00333 ≈ 0.00533，K2 = Kp = 0.002。
-        // 展开就是 Δu = Kp·(e(k)−e(k−1)) + Ki·Ts·e(k)，标准增量式 PI。
-    }
+    stDabParam.u16IsCharge = (workMode == (Uint16)WORK_MODE_CHARGE) ? 1U : 0U;
+    // 只有 WORK_MODE_CHARGE 走充电分支，其它任何值都按放电处理。
+    sBridgeResetBoth();
+    // 两路内环与发波记忆同拍清成 0。
 }
 
 /*==============================================================================
  * 有效电流限值与禁向合成（全工程唯一口径）
- * 顺序：协议换算 → 充电功率降额 → 整机硬上限 → ≤0.5A 禁向。
- *   顺序不能换：降额必须在硬上限之前，否则降额算出的 30A 会绕过 20A 硬顶。
+ * 顺序：协议换算 → 充/放电功率降额 → 整机硬上限 → ≤0.5A 禁向。
+ *   顺序不能换：降额必须在硬上限之前，否则 8200/Vbus 在低压时会绕过 20A 硬顶。
  *============================================================================*/
+/*------------------------------------------------------------------------------
+ * 函数：sDischargePowerLimitA
+ * 说明：把整机限功率 8200W 折成母线侧放电电流上限。
+ * 参数：无
+ * 返回：放电电流上限(A，≥0)；Vbus≤0 时退回 DAB_CURR_LIMIT，不额外收紧
+ * 备注：只判 Vbus>0，没有 500V 上界。例 450V → 8200/450≈18.2A；500V → 16.4A；
+ *       400V → 20.5A，后面仍被 20A 夹住。注意：充电降额才用 <500V。
+ *----------------------------------------------------------------------------*/
+static float sDischargePowerLimitA(void)
+{
+    float f32Vbus = stADC.VmBusVolt.f32Notch;
+    // 跟充电降额同一路陷波母线，避免限值跟着工频纹波抖。
+
+    if (f32Vbus > DAB_CHG_VBUS_MIN_V)
+    {
+        return __divf32(DAB_POWER_LIMIT, f32Vbus);
+        // I = 8200 / Vbus。高压时功率先顶到，电流硬顶兜不住 450V×20A=9000W 那一头。
+    }
+    return DAB_CURR_LIMIT;
+    // 母线无效（≤0）时不靠功率收口，留给后面 20A 硬顶。
+}
+
 /*------------------------------------------------------------------------------
  * 函数：sChargePowerLimitA
  * 说明：把「充电功率 / 电池电流」限制折算成母线侧电流上限（负数）。
  * 参数：无
  * 返回：母线侧充电电流上限(A，≤0)；条件不满足返回 0.0f，等于禁止充电
- * 备注：P = min(3200W, 60A×Vbat)，再除以 Vbus。Vbus 不在 (0,500) 或 Vbat 不在 [30,60) 就返回 0。
+ * 备注：P = min(8200W, 300A×Vbat)，再除以 Vbus。Vbus 不在 (0,500) 或 Vbat 不在 [18,30) 就返回 0。
  *----------------------------------------------------------------------------*/
 static float sChargePowerLimitA(void)
 {
@@ -312,12 +316,13 @@ static float sChargePowerLimitA(void)
     float f32Vbat = stADC.BatVolt.Filt.f32Filt10ms;
     // 电池电压取 10ms 滤波值：电池电压本身就慢，用慢值防止限值抖。
 
-    // 四个条件全满足才算数：母线 0<Vbus<500（不含端点）、电池 30≤Vbat<60。
+    // 四个条件全满足才算数：母线 0<Vbus<500（不含端点）、电池 18≤Vbat<30。
     // 任何一条不满足（采样没上来、电池没接）就判定「不能充电」。
     if ((f32Vbus > DAB_CHG_VBUS_MIN_V) && (f32Vbus < DAB_CHG_VBUS_MAX_V) &&
         (f32Vbat >= DAB_BAT_VOLT_MIN) && (f32Vbat < DAB_BAT_OVP_VOLT))
     {
-        // 内层 fmin：3200W 和「电池能吃的 60A×Vbat」取小的那个，谁先到顶听谁的。
+        // 内层 fmin：8200W 和「电池侧 300A×Vbat」取小的那个，谁先到顶听谁的。
+        // 22~26V 时 300A×Vbat 约 6600~7800W，仍是电池电流先顶到；8200W 是整机口径上限。
         // __divf32 是编译器浮点除法，比走标准库快；负号 = 充电电流为负，与全工程「正放负充」一致。
         return -__divf32(__fmin(DAB_CHARGE_POWER_MAX,
                                 DAB_CHARGE_BAT_CUR_MAX * f32Vbat), f32Vbus);
@@ -328,11 +333,11 @@ static float sChargePowerLimitA(void)
 
 /*------------------------------------------------------------------------------
  * 函数：Ctrl_CalcGiven
- * 说明：算出本拍允许的放电上限和充电下限，同时给出禁向位图。全工程唯一口径：协议换算 → 充电功率降额 → 整机硬上限 → ≤0.5A 禁向。
+ * 说明：算出本拍允许的放电上限和充电下限，同时给出禁向位图。全工程唯一口径：协议换算 → 功率降额 → 整机硬上限 → ≤0.5A 禁向。
  * 参数：pf32Dis — 输出：放电电流上限(A，0~20)
  *       pf32Chg — 输出：充电电流下限(A，−20~0)
  * 返回：禁向位图：bit0=禁充、bit1=禁放；0 = 两向都允许
- * 备注：纯函数，不写全局。四道关的顺序不能换：降额必须在硬上限之前，否则降额算出的 30A 会绕过 20A 硬顶。
+ * 备注：纯函数，不写全局。降额必须在硬上限之前：放电先按 8200W/Vbus，再夹 20A。
  *----------------------------------------------------------------------------*/
 Uint16 Ctrl_CalcGiven(float *pf32Dis, float *pf32Chg)
 {
@@ -345,6 +350,9 @@ Uint16 Ctrl_CalcGiven(float *pf32Dis, float *pf32Chg)
     // 上位机放电设定是 0.1A/LSB，乘 0.1 换成 A。例：200 → 20.0A。
     f32Chg = -(float)CfgParam.BusChgCurSet * 0.1f;
     // 充电同样 0.1A/LSB，但加负号：充电流记负值，全工程一个符号体系。例：200 → −20.0A。
+
+    f32Dis = __fmin(f32Dis, sDischargePowerLimitA());
+    // 放电功率降额：设定和 8200/Vbus 取严。450V 时约 18.2A；400V 时 20.5A，下一步仍被 20A 夹住。
     f32Chg = __fmax(f32Chg, sChargePowerLimitA());
     // 两个都是负数，取较大者 = 取绝对值较小者 = 更严的那个。
     // 例：设定 −20A、降额给 −7.5A → 取 −7.5A；反例：降额条件不成立返回 0，而 0 比 −20 大 → 取 0 → 充电被关死。
@@ -484,15 +492,17 @@ Uint16 Ctrl_RampDone(void)
  *============================================================================*/
 /*------------------------------------------------------------------------------
  * 函数：sRampSeed
- * 说明：播种：给斜坡一个「有劲又不冒进」的起点。电压从实测值朝设定预偏 gain×10V，电流冷启给小值、换向给满额。
+ * 说明：放电冷启从实测母线电压起步。充电冷启和在线换向按压差预偏。
  * 参数：f32VoltFbk — 实测母线电压(V)
  *       f32Dis — 放电电流上限(A，≥0)
  *       f32Chg — 充电电流下限(A，≤0)
  *       u16IsSwitch — 0 = 冷启分支；非 0 = 换向分支
+ *       u16VoltBias — 1 = 电压起点朝设定预偏；0 = 电压起点直接贴实测
  * 返回：无
- * 备注：预偏是为了让环路一开始就有劲：纯从实测值 1V/ms 爬，压差 40V 要 40ms，这期间环路没给定、没出力。
+ * 备注：预偏不预偏由入口函数按工况传进来，这里不读 stDabParam，不管谁先调用。
  *----------------------------------------------------------------------------*/
-static void sRampSeed(float f32VoltFbk, float f32Dis, float f32Chg, Uint16 u16IsSwitch)
+static void sRampSeed(float f32VoltFbk, float f32Dis, float f32Chg,
+                      Uint16 u16IsSwitch, Uint16 u16VoltBias)
 {
     float f32VoltAct;
     float f32VoltRef;
@@ -508,10 +518,16 @@ static void sRampSeed(float f32VoltFbk, float f32Dis, float f32Chg, Uint16 u16Is
     // 设定值和步进里同一套换算与夹紧，保证两边算的是同一个目标。
     f32Gain     = __fmin(fabsf(f32VoltRef - f32VoltAct) * DAB_INIT_VERR_FULL_INV, 1.0f);
     // gain = min(|Vset−Vact| / 40, 1)：压差 ≥40V 满预偏；20V → 0.5；4V → 0.1。压差越小越保守。
-    f32VoltInit = sRampTrack(f32VoltAct, f32VoltRef, f32Gain * DAB_VOLT_INIT_BIAS_MAX);
-    // 预偏是一步到位，但步长被 gain×10V 限制，所以最多往目标方向挪 10V。
-    // 例：Vact=380、Vset=400 → gain=0.5 → 步长 5V → 起点 385V，剩 15V 走 1V/ms。
-    // 反例：Vact=340、Vset=400 → gain=1 → 步长 10V → 起点 350V，剩 50V 交给斜坡。
+    if (u16VoltBias == 0U)
+    {
+        f32VoltInit = f32VoltAct;
+        // 放电冷启：电压起点直接贴实测，不再朝设定预偏最多 10V。
+    }
+    else
+    {
+        f32VoltInit = sRampTrack(f32VoltAct, f32VoltRef, f32Gain * DAB_VOLT_INIT_BIAS_MAX);
+        // 充电冷启 / 换向：按 gain 朝设定预偏，最多偏 DAB_VOLT_INIT_BIAS_MAX(10V)。
+    }
 
     f32ChgFloor = __fmax(f32Chg, -DAB_CHG_INIT_A);
     // 充电「地板」= max(目标, −2A)：目标 −20A 时地板 −2A；目标 −1A 时地板就是 −1A。作用是不管目标多负，起步幅度都不超过 2A。
@@ -538,7 +554,8 @@ static void sRampSeed(float f32VoltFbk, float f32Dis, float f32Chg, Uint16 u16Is
     }
 
     sRampWrite(f32VoltInit, f32Pos, f32Neg, f32VoltRef, f32Dis, f32Chg);
-    // 起点给预偏值/起步电流，终点给真实目标（不预偏）；之后 Ramp.v 会从 f32VoltInit 一路 1V/ms（或快爬）走向 f32VoltRef。
+    // 电压起点：放电冷启是实测值，充电冷启/换向是预偏值；电流起点是上面算好的起步限。
+    // 终点给真实目标。之后 Ramp.v 从 f32VoltInit 一路 1V/ms（或快爬）走向 f32VoltRef。
     sBusSeed(f32VoltInit);
     // 外环 Vref 就贴到 Ramp.v 起点，误差/积分/输出全清 → 环路从干净状态起步。
     g_CtrlBusRef_V = f32VoltInit;
@@ -548,16 +565,20 @@ static void sRampSeed(float f32VoltFbk, float f32Dis, float f32Chg, Uint16 u16Is
 /*------------------------------------------------------------------------------
  * 函数：Ctrl_RampInitCold
  * 说明：冷启播种入口：走冷启分支 —— 放电 ≤10A、充电从 −2A 起步、不开快爬。
- * 参数：f32VoltFbk — 实测母线电压(V)，斜坡起点由它算
+ * 参数：workMode — 这一趟工况（WORK_MODE_CHARGE / WORK_MODE_DISCHARGE）
+ *       f32VoltFbk — 实测母线电压(V)，斜坡起点由它算
  *       f32Dis — 放电电流上限(A，≥0)，同时作为斜坡终点
  *       f32Chg — 充电电流下限(A，≤0)，同时作为斜坡终点
  * 返回：无
- * 备注：调用前状态机必须已封波、关中断、清均流，否则这里改 Ramp 会和 ISR 抢。
+ * 备注：调用前状态机必须已封波、关中断、清均流。
+ *       workMode 要和这一趟传给 Ctrl_SetMode 的是同一个值。
  *----------------------------------------------------------------------------*/
-void Ctrl_RampInitCold(float f32VoltFbk, float f32Dis, float f32Chg)
+void Ctrl_RampInitCold(Uint16 workMode, float f32VoltFbk, float f32Dis, float f32Chg)
 {
-    sRampSeed(f32VoltFbk, f32Dis, f32Chg, 0U);
+    sRampSeed(f32VoltFbk, f32Dis, f32Chg, 0U,
+              (workMode == (Uint16)WORK_MODE_CHARGE) ? 1U : 0U);
     // 0 = 冷启：放电 ≤10A、充电 = −2A、不快爬。
+    // 只有充电冷启才预偏；其它工况跟 Ctrl_SetMode 一样按放电处理，电压起点贴实测。
 }
 
 /*------------------------------------------------------------------------------
@@ -571,6 +592,6 @@ void Ctrl_RampInitCold(float f32VoltFbk, float f32Dis, float f32Chg)
  *----------------------------------------------------------------------------*/
 void Ctrl_RampInitSwitch(float f32VoltFbk, float f32Dis, float f32Chg)
 {
-    sRampSeed(f32VoltFbk, f32Dis, f32Chg, 1U);
+    sRampSeed(f32VoltFbk, f32Dis, f32Chg, 1U, 1U);
     // 1 = 换向：放电满额、充电按压差增益插值、压差 >4V 就开快爬。
 }

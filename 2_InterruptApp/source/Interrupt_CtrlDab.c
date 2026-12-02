@@ -44,7 +44,7 @@ volatile ST_DAB_ISR_STATE g_stDabIsrState =
     {DAB_PWM_STATE_RESET},  /* stChgAqBr1     : 桥 1 动作值 / 相位 */
     {DAB_PWM_STATE_RESET},  /* stChgAqBr2     : 桥 2 动作值 / 相位 */
     0U,                     /* u16ChgBuckOn   : 压差足够，允许发波 */
-    0U,                     /* u16BurstOff    : 充放电轻载休眠 */
+    1U,                     /* u16BurstOff    : 充放电轻载休眠，从休眠态起步 */
     0U,                     /* u16ChgPwmActive: 充电 PWM 在发波 */
     0.0f,                   /* f32ChgLimitA   : 整机有效充电限流 */
     0.0f                    /* f32CapFilt     : 充电能力缓放值 */
@@ -97,7 +97,7 @@ void Dab_Ctrl_SessionReset(void)
     g_stDabIsrState.u16ChgBuckOn    = 0U;  /* 充电 Buck 从未发波态起步 */
     g_stDabIsrState.f32ChgLimitA    = 0.0f;
     g_stDabIsrState.f32CapFilt      = 0.0f;
-    g_stDabIsrState.u16BurstOff     = 0U;  /* 充放电从非休眠态起步 */
+    g_stDabIsrState.u16BurstOff     = 1U;  /* 充放电从休眠态起步，需求超过 DAB_BURST_HYST_A 才唤醒 */
     Dab_Pwm_AqCacheReset();                /* 动作值作废，下拍按新工况重写 */
 }
 
@@ -141,31 +141,35 @@ static inline void Dab_Ctrl_BusVoltLoop(float f32Vo, float f32RefMin, Uint16 u16
         const float f32Err = DAB_SAT(f32ErrRaw, -40.0f, 40.0f); // 误差硬限幅防溢出 [-40V, +40V]
         const float f32ErrAbs = fabsf(f32Err);
 
-        /* 3.1 Kp 两段折线：3~6V→0.015~0.03，6~12V→0.03~0.18；Ki 仍用 3~9V 单段 T */
+        /* 专家控制选增益：压差小就 Kp 小、Ki 大；压差大就 Kp 大、Ki 小。
+         * Kp 在 3～6 V、6～12 V 两段往上爬；Ki 在 3～9 V 单独往下收。 */
         float f32Kp;
         if (f32ErrAbs <= DAB_BUS_KP_E0)
         {
-            f32Kp = DAB_BUS_KP_0;
+            f32Kp = DAB_BUS_KP_0;   /* 压差不超过 3 V 时用低档 */
         }
         else if (f32ErrAbs <= DAB_BUS_KP_E1)
         {
+            /* 压差 3～6 V：Kp 从低档爬到中间档 */
             f32Kp = DAB_BUS_KP_0
                     + (DAB_BUS_KP_1 - DAB_BUS_KP_0) * (f32ErrAbs - DAB_BUS_KP_E0) * DAB_BUS_KP_INV_SPAN01;
         }
         else if (f32ErrAbs <= DAB_BUS_KP_E2)
         {
+            /* 压差 6～12 V：Kp 从中间档爬到顶档 */
             f32Kp = DAB_BUS_KP_1
                     + (DAB_BUS_KP_2 - DAB_BUS_KP_1) * (f32ErrAbs - DAB_BUS_KP_E1) * DAB_BUS_KP_INV_SPAN12;
         }
         else
         {
-            f32Kp = DAB_BUS_KP_2;
+            f32Kp = DAB_BUS_KP_2;   /* 压差 ≥12 V：Kp 钉在顶档 */
         }
 
         const float f32T = DAB_SAT((f32ErrAbs - DAB_BUS_GAIN_E_LO) * DAB_BUS_GAIN_INV_SPAN, 0.0f, 1.0f);
-        /* 比例故意乘未夹位偏差：大误差时仍按满幅 Kp×真实压差要电流；
-         * ±40V 只约束 Kp/Ki 折线与积分，输出再由 CapHi 摆率收口 */
+        /* 比例项故意乘没夹位的误差：压差很大时，仍按真实压差要电流。
+         * ±40 V 只用来选 Kp/Ki 和管积分；输出再由上下轨和限步收口。 */
         const float f32Prop = f32Kp * f32ErrRaw;
+        /* 压差 ≤3 V → Ki 大档；压差 ≥9 V → Ki 小档；中间按比例收 */
         float f32Ki = DAB_BUS_KI_LO + DAB_BUS_KI_SPAN * f32T;
         float f32Integ = Bus.f32Integ;                                              // 上一拍积分量 I
         const float f32Cmd = f32Integ + f32Prop;                                    // 当前期望未限幅指令
@@ -234,9 +238,9 @@ static inline void Dab_Ctrl_BusVoltLoop(float f32Vo, float f32RefMin, Uint16 u16
  * @brief DAB 放电模式非线性模型前馈计算函数 (Model-Based Feedforward)
  * @param f32Iref 单个 DAB 桥的目标输出电流给定值 (单位: A)
  * @return float  虚拟总控制油门 u ∈ [0.0f, 1.0f]
- *                - 0.00 ~ 0.50   : HV 固定 0.45，纯调低压侧脉宽占空比 b (0.10 ~ 0.44，降压轻载)
+ *                - 0.00 ~ 0.50   : HV 固定 0.45，纯调低压侧脉宽 b (0 ~ 0.44，从 0% 起)
  *                - 0.50 ~ 0.6111 : LV 锁死 0.44，HV 从 0.45 扩宽至 0.50 (q=0 过渡段)
- *                - 0.6111 ~ 1.00 : LV 锁死 0.44，HV 超过 0.50 产生移相重叠量 q = HvDuty - 0.50 (升压或降压重载)
+ *                - 0.6111 ~ 1.00 : LV 锁死 0.44，HV 超过 0.50 产生移相重叠量 q = HvDuty - 0.50
  */
 #pragma FUNC_ALWAYS_INLINE(Dab_Ctrl_DisFfCalc);
 static inline float Dab_Ctrl_DisFfCalc(float f32Iref)
@@ -246,7 +250,7 @@ static inline float Dab_Ctrl_DisFfCalc(float f32Iref)
      * ========================================================================= */
 
     /* 电池折算到高压母线侧的等效电压倒数：1 / E = 1 / (n * Vbat)
-     * 【大白话】：n 是变压器匝比。比如电池 50V，匝比 8，折算过去就是 E = 400V。
+     * 【大白话】：n 是变压器匝比。比如电池 24V，匝比 14，折算过去就是 E = 336V。
      * 【优化技巧】：外部慢速任务预先算好倒数，中断内用乘法代替除法，节省 DSP 时钟周期。 */
     const float f32InvE = g_stDabIsrState.f32DisInvE;
 
@@ -276,7 +280,7 @@ static inline float Dab_Ctrl_DisFfCalc(float f32Iref)
     const float f32FfMax   = __fmin(DAB_DIS_U_MAX, (f32Iref - DAB_DIS_FF_IREF_MIN) * DAB_DIS_FF_START_SPAN_INV);
 
     /* 【公式：无量纲比例系数】 JPerAmp = K / E = (0.8 * fs * Lk) / E
-     * 常数 DAB_DIS_FF_K = 0.8 * fs(60kHz) * Lk(35uH) = 1.68（按标称漏感 -20% 留裕量，标称稳态约承担 80% 电流，余量由 PI 修平） */
+     * 常数 DAB_DIS_FF_K = 0.8 * fs(60kHz) * Lk(25uH) = 1.20（按标称漏感 -20% 留裕量，标称稳态约承担 80% 电流，余量由 PI 修平） */
     const float f32JPerAmp = DAB_DIS_FF_K * f32InvE;
 
     /* 【公式：将物理安培电流换算为无量纲纯力气 J】 J = Iref * K / E = Iref * (0.8 * fs * Lk) / E
@@ -490,7 +494,7 @@ static inline void Dab_Ctrl_DisCurrLoop(volatile ST_DAB_PI *pstPi, volatile ST_D
      * 只算“这一拍相对上一拍该动多少”，不重新累一大坨。
      * K1=Kp+Ki·Ts，K2=Kp；DisGainSched 看当前 Duty 在前半段还是后半段，
      * 后半段物理增益变钝时把系数放大，两边响应速度尽量差不多。 */
-    const float f32RawPi   = (pstPi->f32K1 * f32Err - pstPi->f32K2 * pstPi->f32Err1)
+    const float f32RawPi   = (DAB_DISCHARGE_K1 * f32Err - DAB_DISCHARGE_K2 * pstPi->f32Err1)
                              * Dab_Ctrl_DisGainSched(f32Duty);
 
     /* 【公式】Δu = 把 RawPi 夹到 [−0.2 , +StepMax]
@@ -532,13 +536,9 @@ static inline void Dab_Ctrl_DisCurrLoop(volatile ST_DAB_PI *pstPi, volatile ST_D
     pstDuty->f32Duty  = DAB_SAT(pstPi->f32Out + f32Ff, 0.0f, DAB_DIS_U_MAX);
 }
 
-/* 放电占空比分段映射：u ∈ [0,1] → HV / LV 占空比
- *
- * u < 3% 直接不发波，是刻意不设迟滞的设计（理由见下方注释）：
- *   ① 出死区时 LV 固定从 10% 起，脉宽远大于最小可驱动脉宽，不会产生窄脉冲；
- *   ② 进死区后 HV 边界动作强制 CLEAR、LV 开通沿全改 NO_ACTION，磁通从零起，不累积偏磁；
- *   ③ burst 重复频率随负载变化，轻载自然降到秒级，重载平滑过渡为连续发波。
- * 加迟滞只会把 burst 挪到更低频、单次能量更大，母线纹波和听感噪声反而变差。 */
+/* u 为零时两边封波。u 从 0 增到 0.50 时，低压侧从 0% 加到 44%（旧机从 10% 起，已改掉）。
+ * u 超过 0.50 后，低压侧保持 44%，高压侧继续加占空比。
+ * 注意：这里只算占空比；够不够驱动最短脉宽，由 Dab_Pwm_DisUpdate 里的 DAB_DIS_LV_CMP_MIN 卡。 */
 #pragma FUNC_ALWAYS_INLINE(Dab_Ctrl_DisDutyMap);
 static inline void Dab_Ctrl_DisDutyMap(float f32Duty, float *pf32HvDuty, float *pf32LvDuty)
 {
@@ -547,7 +547,7 @@ static inline void Dab_Ctrl_DisDutyMap(float f32Duty, float *pf32HvDuty, float *
 
     f32Duty = DAB_SAT(f32Duty, 0.0f, DAB_DIS_U_MAX);
 
-    if (f32Duty < DAB_U_MIN_PACKET)
+    if (f32Duty <= 0.0f)
     {
         *pf32HvDuty = 0.0f;
         *pf32LvDuty = 0.0f;
@@ -556,7 +556,7 @@ static inline void Dab_Ctrl_DisDutyMap(float f32Duty, float *pf32HvDuty, float *
 
     if (f32Duty <= DAB_U_MID2)
     {
-        /* 0.03~0.50：HV 固定 45%，LV = 10% + 0.68·u */
+        /* 0 < u ≤ 0.50：高压侧给 45%，低压侧 = 0.88 × u（DAB_DUTY_LV_MIN=0）。 */
         f32HvDutyTmp = DAB_DUTY_HV_BASE;
         f32LvDutyTmp = DAB_DUTY_LV_MIN + DAB_LV_SLOPE * f32Duty;
     }
@@ -577,7 +577,7 @@ static inline void Dab_Ctrl_DisDutyMap(float f32Duty, float *pf32HvDuty, float *
  *============================================================================*/
 
 /* SR 状态清零（全工程唯一清单：新增 SR 字段只改这里）。
- * 换向/打嗝复位、占空比归零两处共用，防止残留使能小流量倒流。 */
+ * 停波复位（Dab_Ctrl_ChgOutputReset）统一走这里，防止残留使能小流量倒流。 */
 #pragma FUNC_ALWAYS_INLINE(Dab_Ctrl_SrClear);
 static inline void Dab_Ctrl_SrClear(volatile ST_DAB_DUTY *pstDuty)
 {
@@ -592,6 +592,7 @@ static inline void Dab_Ctrl_SrClear(volatile ST_DAB_DUTY *pstDuty)
 #pragma FUNC_ALWAYS_INLINE(Dab_Ctrl_ChgOutputReset);
 static inline void Dab_Ctrl_ChgOutputReset(volatile ST_DAB_PI *pstPi, volatile ST_DAB_DUTY *pstDuty)
 {
+    pstPi->f32Ref     = 0.0f;   /* 电流给定（清成 0，封波期间遥测不挂旧值） */
     pstPi->f32Out     = 0.0f;   /* 电流环 PI 输出 */
     pstPi->f32Err1    = 0.0f;   /* 上拍误差 */
     pstPi->f32DutyFf  = 0.0f;   /* 占空比前馈 */
@@ -683,7 +684,8 @@ static inline float Dab_Ctrl_ChgPiStep(volatile ST_DAB_PI *pstPi, float f32Curr,
     float f32Raw;    /* 未夹位的指令 Iref+Corr */
     float f32Icmd;   /* 夹位后的指令，交给开方逆模型 */
 
-    /* ③ 对外记账：系统约定充电记负、放电记正的带符号口径，CAN 观测和换向判决都读它。
+    /* ③ 对外记账：系统约定充电记负、放电记正的带符号口径，这个字段只给 CAN 遥测看。
+     *    换向仲裁 SM_ModeArbitrate_100us 读的是外环 Bus.f32Ref，不是这里。
      *    环内全程用幅值(正数)，只在这里翻一次符号。 */
     pstPi->f32Ref = -f32Iref;
 
@@ -731,10 +733,14 @@ static inline void Dab_Ctrl_ChgCurrLoop(const ST_DAB_CHG_CTX *pstCtx, volatile S
     const float f32Icmd = Dab_Ctrl_ChgPiStep(pstPi, f32Curr, pstCtx);
 
     /* ② 开方逆模型(TMU 硬件 sqrt)：i(d) = ΔV·d²/KFL ⇒ d = sqrt(KFL·i_cmd/ΔV)
-     *    KFL = fs·Lk = 50kHz×35µH = 1.75；ΔV = Vbus − n·Vbat 取倒数存进 f32InvDv（乘法替除法）。
+     *    KFL = fs·Lk = 50 kHz × 25 µH = 1.25；ΔV = Vbus − n·Vbat 取倒数存进 f32InvDv（乘法替除法）。
      *    d 随 i 走平方根，PI 看到的对象在电流域近似线性，K1/K2 才敢固定。
-     *    最后 fmin 到 DutyMax：算多了按上限发，差额由 u16DutySat 上报外环。 */
-    const float f32Duty = __fmin(__sqrt(DAB_CHARGE_KFL * f32Icmd * pstCtx->f32InvDv), f32DutyMax);
+     *    最后 fmin 到 DutyMax：算多了按上限发，差额由 u16DutySat 上报外环。
+     *    算出来不到 DAB_DUTY_MIN(0.03) 就按 0.03 发：再窄 Dab_Pwm_ChgUpdate 会整拍不发，
+     *    内环就变成「不发波 → 积分 → 发一下」。压差 80 V 时 0.03 对应单桥约 0.058 A，
+     *    外环要得比这还少，就让母线往下走，交给 DAB_BURST_HYST_A 那套打嗝去封波。 */
+    const float f32Duty = __fmin(__fmax(__sqrt(DAB_CHARGE_KFL * f32Icmd * pstCtx->f32InvDv), DAB_DUTY_MIN),
+                                 f32DutyMax);
 
     /* ③ 本拍占空比下发，这一行之后 PWM 按它发波（占空比 = CMP/2/TBPRD）。 */
     pstDuty->f32Duty  = f32Duty;
@@ -747,27 +753,21 @@ static inline void Dab_Ctrl_ChgCurrLoop(const ST_DAB_CHG_CTX *pstCtx, volatile S
      *    用 >=：正好等于上限也算饱和。 */
     pstPi->u16DutySat = ((f32Icmd >= pstCtx->f32IcmdMax) || (f32Duty >= f32DutyMax)) ? 1U : 0U;
 
-    /* ⑥ 占空比为 0 说明本拍不发波(i_cmd 被夹到 0，sqrt(0)=0)：立即撤 SR，
-     *    不留使能态，防止无主管导通时低边管开通造成小流量倒流。给定撤掉当拍停波就落在这里。 */
-    if (f32Duty <= 0.0f)
-    {
-        Dab_Ctrl_SrClear(pstDuty);
-    }
-    else
-    {
-        /* ⑦ 按瞬时功率判 SR 态：W = Vbus_slow × |I| = −f32Vslow × f32Curr（Curr 充电为负，取负后为正）。
-         *    用瞬时量不用滤波量：该关的那一拍电流已经倒流，滤波值有滞后会错过。
-         *    关断：任一拍跌破 OFF 门限当拍就撤（含 NaN）；开通：连续 N 拍过 ON 门限才认。 */
-        Dab_Ctrl_SrStateUpdate(pstDuty, -pstCtx->f32Vslow * f32Curr);
+    /* ⑥ 前提：Buck 开时 f32DutyMax 不会小于保活地板 DAB_DUTY_MIN(0.03)，占空比保证 > 0，
+     *    停波关同步整流（SR）只走 Dab_Ctrl_OutputReset()。以后要是拿掉 DAB_DUTY_MIN 地板，
+     *    或别处直接调本函数，需补回 f32Duty <= 0 时的 Dab_Ctrl_SrClear()。
+     *    按瞬时功率判 SR 态：W = Vbus_slow × |I| = −f32Vslow × f32Curr（Curr 充电为负，取负后为正）。
+     *    用瞬时量不用滤波量：该关的那一拍电流已经倒流，滤波值有滞后会错过。
+     *    关断：任一拍跌破 OFF 门限这一拍就关掉（含 NaN）；开通：连续 N 拍过 ON 门限才认。 */
+    Dab_Ctrl_SrStateUpdate(pstDuty, -pstCtx->f32Vslow * f32Curr);
 
-        /* ⑧ SR 占空比 = 主占空比 × 匝比折算 − 死区余量，夹在 [0,0.44]。f32SrRatio = min(Vslow,VbusRaw)/E，
-         *    取较低母线算保证不超调。再乘软起 u16SrSoft/20：使能后 20 拍从 5% 放到 100%
-         *    （50kHz 下 400µs），把误开的冲击摊开。未使能直接给 0，不复用上一拍。 */
-        pstDuty->f32SrDuty = (pstDuty->u16SrEnable != 0U)
-            ? DAB_SAT(stDabParam.f32SrRatio * f32Duty - DAB_SR_DUTY_MARGIN, 0.0f, DAB_SR_DUTY_MAX)
-              * ((float)pstDuty->u16SrSoft * DAB_SR_SOFT_INV)
-            : 0.0f;
-    }
+    /* ⑦ SR 占空比 = 主占空比 × 匝比折算 − 死区余量，夹在 [0,0.44]。f32SrRatio = min(Vslow,VbusRaw)/E，
+     *    取较低母线算保证不超调。再乘软起 u16SrSoft/20：使能后 20 拍从 5% 放到 100%
+     *    （50kHz 下 400µs），把误开的冲击摊开。未使能直接给 0，不复用上一拍。 */
+    pstDuty->f32SrDuty = (pstDuty->u16SrEnable != 0U)
+        ? DAB_SAT(stDabParam.f32SrRatio * f32Duty - DAB_SR_DUTY_MARGIN, 0.0f, DAB_SR_DUTY_MAX)
+          * ((float)pstDuty->u16SrSoft * DAB_SR_SOFT_INV)
+        : 0.0f;
 }
 
 /*==============================================================================
@@ -841,8 +841,9 @@ static inline void Dab_Ctrl_Loop(Uint16 u16IsCharge, Uint16 u16HoldOff)
 
     Dab_Ctrl_BusVoltLoop(f32Vslow, f32RefLo, u16IsCharge);
 
-    /* 方向封波时保留外环给定供换向判决，跳过打嗝和内环。 */
-    if (u16HoldOff != 0U)
+    /* 方向封波，或充电压差/任务限流不够时，直接停波并回休眠态；外环给定保留供换向判决。 */
+    if ((u16HoldOff != 0U) ||
+        ((u16IsCharge != 0U) && ((g_stDabIsrState.u16ChgBuckOn == 0U) || (f32RefLo >= 0.0f))))
     {
         goto resetOutput;
     }
@@ -850,22 +851,21 @@ static inline void Dab_Ctrl_Loop(Uint16 u16IsCharge, Uint16 u16HoldOff)
     /* 充、放电共用同一套休眠/唤醒阈（充电先取 −Ref 翻成正需求）：
      *   dmd < 0 → 休眠；dmd > A → 唤醒；中间保持；NaN 因 !(dmd >= 0) 归休眠。
      * 充电特例（对照 Bus.f32Ref）：
-     *   Ref > 0  → dmd < 0，本拍休眠封波，走不到下面的 0.02A 地板；
-     *   Ref == 0 → dmd == 0，不改休眠态：若仍唤醒则继续跑，地板会保活 0.02A/桥；
+     *   Ref > 0  → dmd < 0，这一拍休眠封波，走不到下面的 0.02A 地板；
+     *   Ref == 0 → dmd == 0，不改休眠态：上一拍在发波才继续按 DAB_DUTY_MIN(0.03) 保活，
+     *              刚起机或停过波时 u16BurstOff=1，仍保持封波；
      *   Ref < 0  → 有充电需求，幅值够大才唤醒（dmd > A）。
-     * 是否改放电由状态机另判（如 Ref>+0.5A 计票），与本拍封波不是同一层。 */
+     * 是否改放电由状态机另判（如 Ref>+0.5A 计票），与这一拍封波不是同一层。 */
     f32Dmd = (u16IsCharge != 0U) ? -Bus.f32Ref : Bus.f32Ref;
     if (!(f32Dmd >= 0.0f))
     {
-        g_stDabIsrState.u16BurstOff = 1U;
+        goto resetOutput;
     }
-    else if (f32Dmd > DAB_BURST_HYST_A)
+    if (f32Dmd > DAB_BURST_HYST_A)
     {
         g_stDabIsrState.u16BurstOff = 0U;
     }
-
-    if ((g_stDabIsrState.u16BurstOff != 0U) ||
-        ((u16IsCharge != 0U) && ((g_stDabIsrState.u16ChgBuckOn == 0U) || (f32RefLo >= 0.0f))))
+    else if (g_stDabIsrState.u16BurstOff != 0U)
     {
         goto resetOutput;
     }
@@ -882,9 +882,10 @@ static inline void Dab_Ctrl_Loop(Uint16 u16IsCharge, Uint16 u16HoldOff)
     {
         /* 能走到这里：未休眠，且 Ref <= 0（Ref > 0 上面已封波）。
          * 【公式】Iref = min( max(−0.5·Ref, 0.02), −0.5·RefLo )
-         *   Ref < 0 且 |0.5·Ref| < 0.02 → 抬到 0.02A/桥（小电流保活）；
+         *   Ref < 0 且 |0.5·Ref| < 0.02 → 抬到 0.02A/桥，只保证 Iref>0；
          *   Ref == 0                     → max(0, 0.02)=0.02A/桥（零给定保活，属有意设计）；
-         *   任务限流 RefLo 更紧时外层 min 按上限放行（安全优先于保活）。 */
+         *   任务限流 RefLo 更紧时外层 min 按上限放行（安全优先于保活）。
+         * 真正发出去的最小脉宽由 Dab_Ctrl_ChgCurrLoop 把占空比夹到 DAB_DUTY_MIN 管。 */
         stChgCtx.f32Iref  = __fmin(__fmax(-DAB_CURR_PER_BRIDGE * Bus.f32Ref, DAB_CHARGE_I_KEEP_MIN),
                                    -DAB_CURR_PER_BRIDGE * f32RefLo);
         stChgCtx.f32Vslow = f32Vslow;
@@ -899,6 +900,7 @@ static inline void Dab_Ctrl_Loop(Uint16 u16IsCharge, Uint16 u16HoldOff)
     return;
 
 resetOutput:
+    g_stDabIsrState.u16BurstOff = 1U;
     Dab_Ctrl_OutputReset();
 }
 
@@ -1037,15 +1039,20 @@ static inline Uint16 Dab_Pwm_DisUpdate(volatile struct EPWM_REGS *pstP1,
     Uint16 u16S4HvCmpTmp;
     Uint16 u16S5S8LvCmpTmp;
     Uint16 u16S6S7LvNegCmpTmp;
-    Uint16 u16S5S8LvActTmp;
     Uint16 u16InnerActTmp;      /* 内侧兼 PRD/ZRO 边界：窄 CLEAR，宽 NO_ACTION */
 
     /* 硬限幅：杜绝负数转 Uint16（未定义行为）和 TBPRD-CMP 下溢 */
     f32HvDuty = DAB_SAT(f32HvDuty, 0.0f, DAB_HV_DUTY_HARD_MAX);
     f32LvDuty = DAB_SAT(f32LvDuty, 0.0f, DAB_LV_DUTY_HARD_MAX);
 
-    /* 零发波：立即 AQCSFRC 强制低，避开升压段关波时 S2 的 CMP=TBPRD 与 GLD@ZERO 竞争 */
-    if (!(f32HvDuty >= DAB_DUTY_MIN))
+    u16S5S8LvCmpTmp = (Uint16)(2.0f * f32LvDuty * (float)DAB_DIS_TBPRD + 0.5f);
+
+    /* 封波两道门（改机后）：
+     * ① HV：!(HvDuty >= DAB_DUTY_MIN)。否定式写法，NaN 进来也会封；正常工况几乎碰不到 NaN。
+     * ② LV：比较值 < DAB_DIS_LV_CMP_MIN(13≈87ns) 时，这一桥高低压一起强制低。
+     *    映射从 0% 起算；CMP=12（80ns）封，CMP=13（约 0.52%）才发。
+     *    不是把起步抬回 10%——10% 在新机上电感电流太大；这里只挡驱动吞不下的窄脉冲。 */
+    if (!(f32HvDuty >= DAB_DUTY_MIN) || (u16S5S8LvCmpTmp < DAB_DIS_LV_CMP_MIN))
     {
         pstP1->AQSFRC.bit.RLDCSF = 3U;
         pstP1->AQCSFRC.all = 0x0005U;
@@ -1060,12 +1067,7 @@ static inline Uint16 Dab_Pwm_DisUpdate(volatile struct EPWM_REGS *pstP1,
     }
 
     u16DutyTicksTmp    = (Uint16)(2.0f * f32HvDuty * (float)DAB_DIS_TBPRD + 0.5f);
-    u16S5S8LvCmpTmp    = (Uint16)(2.0f * f32LvDuty * (float)DAB_DIS_TBPRD + 0.5f);
     u16S6S7LvNegCmpTmp = (Uint16)(DAB_DIS_TBPRD - u16S5S8LvCmpTmp);
-
-    /* HV 开通沿：入口已保证 Hv≥MIN，直接用 AQ_SET（不再设中间变量）。
-     * LV：DisDutyMap 闭环下 Lv 起步≥0.10，此判据几乎不触发；保留给绕过映射的调用自保。 */
-    u16S5S8LvActTmp = (f32LvDuty >= DAB_DUTY_MIN) ? AQ_SET : AQ_NO_ACTION;
 
     if (u16DutyTicksTmp <= DAB_DIS_TBPRD)
     {
@@ -1091,7 +1093,7 @@ static inline Uint16 Dab_Pwm_DisUpdate(volatile struct EPWM_REGS *pstP1,
         /* 三组动作值都没变就一次 AQ 都不碰（稳态绝大多数拍）；
          * 任一变或解封首拍则整块重写，并记下本次写入的三个值。 */
         if ((AQ_SET != pstAqLast->bit.u16S1S4Act) ||
-            (u16S5S8LvActTmp != pstAqLast->bit.u16S5S8Act) ||
+            (AQ_SET != pstAqLast->bit.u16S5S8Act) ||
             (u16InnerActTmp  != pstAqLast->bit.u16InnerAct) ||
             (u16FirstBeatTmp != 0U))
         {
@@ -1112,13 +1114,13 @@ static inline Uint16 Dab_Pwm_DisUpdate(volatile struct EPWM_REGS *pstP1,
 
             /* LV：变量名带 S5S8，实为四管共用使能；对角沿不同：
              *   S5/S8 @ZRO 开；S6/S7 @PRD 开（S7 跟 S6，不跟 S5） */
-            pstP3->AQCTLA.bit.ZRO = u16S5S8LvActTmp;     /* S5 @ZRO */
-            pstP4->AQCTLB.bit.ZRO = u16S5S8LvActTmp;     /* S8 @ZRO 同 S5 */
-            pstP3->AQCTLB.bit.PRD = u16S5S8LvActTmp;     /* S6 @PRD */
-            pstP4->AQCTLA.bit.PRD = u16S5S8LvActTmp;     /* S7 @PRD 同 S6 */
+            pstP3->AQCTLA.bit.ZRO = AQ_SET;     /* S5 @ZRO */
+            pstP4->AQCTLB.bit.ZRO = AQ_SET;     /* S8 @ZRO 同 S5 */
+            pstP3->AQCTLB.bit.PRD = AQ_SET;     /* S6 @PRD */
+            pstP4->AQCTLA.bit.PRD = AQ_SET;     /* S7 @PRD 同 S6 */
 
             pstAqLast->bit.u16S1S4Act  = AQ_SET;
-            pstAqLast->bit.u16S5S8Act  = u16S5S8LvActTmp;
+            pstAqLast->bit.u16S5S8Act  = AQ_SET;
             /* 首拍记 3=作废，下一拍必重写，把 ZRO 从 CLEAR 收回真实边界动作 */
             pstAqLast->bit.u16InnerAct = (u16FirstBeatTmp != 0U) ? 3U : u16InnerActTmp;
         }
