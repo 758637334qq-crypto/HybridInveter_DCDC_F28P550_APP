@@ -33,3 +33,6 @@ outbin/hex_converter.exe
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# --- 代码索引工具缓存（25MB SQLite + 守护进程日志）---
+.codegraph/

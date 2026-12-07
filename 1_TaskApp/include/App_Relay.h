@@ -49,7 +49,7 @@ typedef enum
     RELAY_ERR_SER_STUCK     = 3U,   /* 3:  K_ser_gpio11 粘连 */
     RELAY_ERR_PARP_STUCK    = 4U,   /* 4:  K_parP_gpio33 粘连 */
     RELAY_ERR_PARN_STUCK    = 5U,   /* 5:  K_parN_gpio60 粘连 */
-    RELAY_ERR_RESIDUAL_HIGH = 6U,   /* 6:  合 K_parN 前 |V1−V2| > PRE_CLOSE */
+    RELAY_ERR_RESIDUAL_HIGH = 6U,   /* 6:  保留；并联 |V1−V2| 大改报 FAULT_BIT_PRE_VDIFF */
     RELAY_ERR_SER_OPEN      = 7U,   /* 7:  K_ser_gpio11 拒动 */
     RELAY_ERR_PARP_OPEN     = 8U,   /* 8:  K_parP_gpio33 拒动 */
     RELAY_ERR_PARN_OPEN     = 9U,   /* 9:  K_parN_gpio60 拒动 */
@@ -84,7 +84,7 @@ typedef enum
  * ========================================================================== */
 #define RELAY_V_ZERO                (30.0f)     /* 静置归零与 VMBUS 跳升底限 [V] */
 #define RELAY_V_DIFF_OK             (30.0f)     /* 通用压差收敛与拒动门槛 [V] */
-#define RELAY_V_PARN_PRE_CLOSE      (30.0f)     /* 合 K_parN 前 |V1−V2| 上限；须盖住 B12 的 20 V 错开 [V] */
+#define RELAY_V_PARN_PRE_CLOSE      (30.0f)     /* 与 FAULT_V_PRE_DIFF 对齐；B12 错开须低于此值 [V] */
 #define RELAY_V_PARN_EQ             (10.0f)     /* 合 K_parN 后拉平底限；实际门槛 max(10 V, 4%×V1) [V] */
 #define RELAY_V_SNAP_JUMP           (20.0f)     /* B12 相对静置快照的 VMBUS 跳升门槛 [V] */
 #define RELAY_V_DIFF_TESTABLE       (50.0f)     /* B3 入口允许判隐藏短路的最小桥电压 [V] */
@@ -95,11 +95,11 @@ typedef enum
 #define RELAY_V_EXT_ALIVE           (3.0f)      /* B4 外部 VPBUS 已起压／快异常门槛 [V] */
 #define RELAY_V_EXT_PASS            (5.0f)      /* B4 外部 VPBUS 有效充入门槛 [V]；单桥 240 µF：并 Ceq=480 µF@90 V≈8.2 mF，串 Ceq=120 µF@180 V≈4.2 mF */
 #define RELAY_V_EXT_EQ              (15.0f)     /* B4 内外电压拉平门槛 [V] */
-/* B12 双桥同步开环试探：1 ms 每拍 +0.5% 从 0 软爬，上限 40.0%（按 18×14×0.40 ≈ 100.8 V）。
+/* B12 双桥同步开环试探：1 ms 每拍 +0.5% 从 0 软爬；
+ * 占空比上限 = 还在建压的桥目标 / (n×Vbat)，不用固定最大值，避免电池偏高时过充。
  * ISR 两桥各自判 > 2 A 封波、<= 2 A 正常发波、到压自封；
  * 顶流计数要求电压设定 14×Vbat×duty 先超 40 V 且该桥 < 20 V，断一拍清 0。 */
 #define RELAY_PROBE_DUTY_STEP       (0.005f)    /* 每 1 ms 油门递增步长（0.5%） */
-#define RELAY_PROBE_DUTY_MAX        (0.400f)    /* 试探占空比安全上限（40.0%，覆盖 18~30 V 电池） */
 #define RELAY_PROBE_CURR_MAX_A      (2.0f)      /* 试探电流 > 2.0 A 当拍封波 [A] */
 #define RELAY_V_PROBE_SET_STEP      (40.0f)     /* 开环设定 14×Vbat×duty 超 40 V 才准累计顶流 [V] */
 #define RELAY_N_PROBE_SHORT_OC      (5U)        /* 1ms 任务连续顶流满 5 ms 判桥短路（不是 60kHz 拍数） */

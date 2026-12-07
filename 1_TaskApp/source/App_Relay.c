@@ -382,18 +382,12 @@ Uint16 Relay_Step2ms(void)
         }
 
         /* 步骤 3b：并联先合 K_parP，VMBUS 贴 V2 稳 50 ms；
-         * 合闸前 / 合闸后两套门槛：前用 RELAY_V_PARN_PRE_CLOSE(30 V) 限制冲击，
-         * 后用 max(10 V, 4%×V1) 验均压；热机大压差报码 6，禁止无电阻直并。 */
+         * |V1−V2| 大冲击由故障模块 FAULT_BIT_PRE_VDIFF 起机快判，这里只合并负进 3c。 */
         case RLY_STEP_B3_PARP_CLOSE:
         {
             if (Relay_StepB3Close(1U, Relay_VdiffOk(f32Vmbus, f32Vbus2),
                                   (Uint16)RELAY_ERR_PARP_OPEN, f32Vbus1Fast, f32Vbus2Fast) != 0U)
             {
-                if (fabsf(f32Vbus1 - f32Vbus2) > RELAY_V_PARN_PRE_CLOSE)
-                {
-                    Relay_Fail((Uint16)RELAY_ERR_RESIDUAL_HIGH);
-                    return 0U;
-                }
                 AppGpio_K_parN_gpio60_Set(1U);
                 Relay_EnterStep((Uint16)RLY_STEP_B3_PARN_CLOSE);
             }
@@ -627,9 +621,15 @@ void Relay_ProbeDuty1ms(void)
         return;
     }
 
-    if (stRelay.probeDuty < RELAY_PROBE_DUTY_MAX)
     {
-        stRelay.probeDuty = __fmin(stRelay.probeDuty + RELAY_PROBE_DUTY_STEP,
-                                   RELAY_PROBE_DUTY_MAX);
+        /* 100us 已预算 f32DisInvE=1/(n·Vbat)；上限 = max(两桥目标)×InvE */
+        float f32DutyMax = __fmax(stRelay.probeTargetV1, stRelay.probeTargetV2)
+                         * g_stDabIsrState.f32DisInvE + 0.05f;//防止公式有问题达不到设定值
+
+        if (stRelay.probeDuty < f32DutyMax)
+        {
+            stRelay.probeDuty = __fmin(stRelay.probeDuty + RELAY_PROBE_DUTY_STEP,
+                                       f32DutyMax);
+        }
     }
 }

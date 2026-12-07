@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>继电器与辅源逻辑 · 活地图（2026-12 统一内部流版）</title>
+<style>
+  * { box-sizing: border-box; }
+  :root {
+    --bg: #f4f7fb;
+    --card: #ffffff;
+    --ink: #16203a;
+    --muted: #5c6a84;
+    --faint: #8494ad;
+    --line: #e3e9f3;
+    --blue: #2f6feb;
+    --teal: #0d9488;
+    --green: #16a34a;
+    --amber: #d97706;
+    --red: #dc2626;
+    --violet: #7c3aed;
+    --shadow: 0 1px 2px rgba(20,32,60,.05), 0 8px 24px rgba(20,32,60,.06);
+  }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    font-size: 15px; line-height: 1.75;
+  }
+  .layout { display: flex; align-items: flex-start; }
+  aside.toc {
+    position: sticky; top: 0; height: 100vh; width: 242px; flex: 0 0 242px;
+    padding: 26px 14px; border-right: 1px solid var(--line);
+    background: #fbfcfe; overflow-y: auto;
+  }
+  .toc-title { font-size: 11px; letter-spacing: .16em; color: var(--faint); margin: 0 0 12px 10px; }
+  .toc a {
+    display: flex; gap: 9px; align-items: center; padding: 7px 10px;
+    border-radius: 8px; color: #3c4a63; text-decoration: none; font-size: 13.5px; line-height: 1.35;
+  }
+  .toc a .n {
+    flex: 0 0 22px; height: 22px; border-radius: 6px; background: #eef2fa;
+    color: #5a6b8c; display: grid; place-items: center; font-size: 11px; font-weight: 700;
+  }
+  .toc a:hover { background: #eef2fa; }
+  .toc a.active { background: #e8f0ff; color: #1d4ed8; font-weight: 600; }
+  .toc a.active .n { background: #d6e4ff; color: #1d4ed8; }
+  .toc-foot { margin: 16px 10px 0; padding-top: 12px; border-top: 1px dashed var(--line); font-size: 11.5px; color: #8b96a8; line-height: 1.6; }
+  main { flex: 1; min-width: 0; max-width: 1180px; margin: 0 auto; padding: 32px 40px 100px; }
+
+  .hero {
+    position: relative; overflow: hidden; color: #fff; border-radius: 18px; padding: 32px 36px 28px;
+    background: radial-gradient(120% 160% at 100% 0%, #14656b 0%, #14345f 45%, #0e1c34 100%);
+    box-shadow: 0 18px 44px rgba(16,34,66,.24);
+  }
+  .hero::after {
+    content: ""; position: absolute; right: -60px; top: -80px; width: 320px; height: 320px;
+    border-radius: 50%; border: 1px solid rgba(255,255,255,.14);
+    box-shadow: 0 0 0 40px rgba(255,255,255,.045), 0 0 0 90px rgba(255,255,255,.03);
+  }
+  .kicker { font-size: 11.5px; letter-spacing: .2em; color: #8fd6d0; margin-bottom: 10px; }
+  .hero h1 { margin: 0 0 10px; font-size: 30px; letter-spacing: .02em; }
+  .hero p { margin: 0; max-width: 860px; color: #c9d7ee; font-size: 14.5px; }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 22px; position: relative; z-index: 1; }
+  .stat { min-width: 112px; padding: 8px 14px; border-radius: 11px; background: rgba(255,255,255,.075); border: 1px solid rgba(255,255,255,.15); }
+  .stat b { display: block; font-size: 18px; letter-spacing: .02em; }
+  .stat span { font-size: 11.5px; color: #aebfdd; }
+
+  section { margin-top: 46px; scroll-margin-top: 16px; }
+  .sec-head { display: flex; align-items: center; gap: 12px; }
+  .sec-num {
+    width: 30px; height: 30px; flex: 0 0 30px; border-radius: 9px;
+    background: #e8f0ff; color: #1d4ed8; display: grid; place-items: center;
+    font-weight: 700; font-size: 13.5px;
+  }
+  h2 { margin: 0; font-size: 22px; letter-spacing: .01em; }
+  .lead { color: var(--muted); margin: 8px 0 18px; max-width: 960px; font-size: 14.5px; }
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
+    font-size: 12.5px; color: var(--muted); margin: 0 0 14px;
+    padding: 8px 14px; background: #fbfcfe; border: 1px solid var(--line); border-radius: 10px;
+  }
+  .lg-item { display: inline-flex; align-items: center; gap: 6px; }
+  .lg-box { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
+  .lg-act { background: #fff; border: 1.5px solid #94a3b8; }
+  .lg-chk { background: #fef9c3; border: 1.5px solid #d97706; }
+  .lg-ret { background: #fff; border: 1.5px dashed #64748b; }
+  .lg-pit { background: #fff1f2; border: 1.5px solid #e11d48; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; box-shadow: var(--shadow); }
+  .card + .card { margin-top: 14px; }
+  .card h3 { margin: 0 0 8px; font-size: 15.5px; }
+
+  .fig { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 16px 10px; box-shadow: var(--shadow); overflow-x: auto; }
+  .fig svg { display: block; width: 100%; height: auto; min-width: 640px; }
+  .cap { font-size: 12px; color: var(--faint); margin: 6px 4px 4px; }
+
+  .ex {
+    margin-top: 14px; background: #fffaf0; border: 1px solid #f5e2bd; border-left: 4px solid var(--amber);
+    border-radius: 12px; padding: 14px 18px;
+  }
+  .ex .tag { font-size: 11.5px; letter-spacing: .1em; color: #b45309; font-weight: 700; }
+  .ex p { margin: 6px 0 0; color: #4a3a24; }
+  .num {
+    margin-top: 14px; background: #f2f7ff; border: 1px solid #d6e4ff; border-left: 4px solid var(--blue);
+    border-radius: 12px; padding: 14px 18px;
+  }
+  .num .tag { font-size: 11.5px; letter-spacing: .1em; color: #1d4ed8; font-weight: 700; }
+  .num p { margin: 6px 0 0; color: #22355c; }
+  .pit {
+    margin-top: 14px; background: #fff5f5; border: 1px solid #f7d4d4; border-left: 4px solid var(--red);
+    border-radius: 12px; padding: 14px 18px;
+  }
+  .pit .tag { font-size: 11.5px; letter-spacing: .1em; color: #b91c1c; font-weight: 700; }
+  .pit p { margin: 6px 0 0; color: #5a2020; }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13.5px; background: var(--card); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #f7f9fd; font-weight: 600; color: #33415c; font-size: 12.5px; letter-spacing: .02em; }
+  tr:last-child td { border-bottom: 0; }
+  td code, p code, li code { background: #f1f5fc; border: 1px solid #e2e9f6; border-radius: 5px; padding: 1px 5px; font-size: 12.5px; font-family: Consolas, "Courier New", monospace; color: #1f3a68; }
+  .num-col { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+  .b-on { background: #dcfce7; color: #166534; }
+  .b-off { background: #f1f5f9; color: #475569; }
+  .b-err { background: #fee2e2; color: #991b1b; }
+  @media (max-width: 980px) {
+    aside.toc { display: none; }
+    main { padding: 20px 16px 70px; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<aside class="toc">
+  <p class="toc-title">继电器与辅源活地图</p>
+  <a href="#s0"><span class="n">0</span>硬件拓扑与管脚分工</a>
+  <a href="#s1"><span class="n">1</span>统一内部流全景</a>
+  <a href="#s2"><span class="n">2</span>辅源 DR_DRV_EN 逻辑</a>
+  <a href="#s3"><span class="n">3</span>静置与 B12 双桥建压</a>
+  <a href="#s4"><span class="n">4</span>B3 串并联吸合</a>
+  <a href="#s5"><span class="n">5</span>B4 双向预充与合主继</a>
+  <a href="#s6"><span class="n">6</span>运行期兜底与生产旁路</a>
+  <a href="#s7"><span class="n">7</span>19 项诊断码与标定宏</a>
+  <a href="#s8"><span class="n">8</span>代码索引与排查速查</a>
+  <div class="toc-foot">
+    依据当前实测源码整理：<br>
+    <code>App_Relay.h/.c</code><br>
+    <code>App_Gpio.h/.c</code><br>
+    <code>App_StateMachine.c</code><br>
+    <code>Interrupt_CtrlDab.c</code>
+  </div>
+</aside>
+
+<main>
+  <div class="hero">
+    <div class="kicker">F28P550 · 10KW DAB DCDC · 2026-12 统一内部流版</div>
+    <h1>继电器与辅源逻辑 · 活地图</h1>
+    <p>彻底砍掉「外部有电 / 外部无电」双分支，改为单主线内部自检：第 0 步静置靠外部有电直接抓入口粘连；随后断开 <code>K_pre</code> / <code>K_main</code> 完成双桥 100 V / 80 V 建压与串并联吸合，免疫外部中途掉电与 400 V 电容直连冲击；最后经预充电阻双向拉平内外母线。</p>
+    <div class="stats">
+      <div class="stat"><b>5 + 1 路</b><span>5 继电器 + 1 驱动辅源</span></div>
+      <div class="stat"><b>100 V / 80 V</b><span>双桥同步建压错开 20 V</span></div>
+      <div class="stat"><b>10 V</b><span>并负 K_parN 拉平门槛</span></div>
+      <div class="stat"><b>0 ~ 18</b><span>19 项细分诊断码</span></div>
+      <div class="stat"><b>ISR / 1ms / 2ms</b><span>三层节拍分工</span></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <section id="s0">
+    <div class="sec-head"><span class="sec-num">0</span><h2>硬件拓扑与管脚分工</h2></div>
+    <p class="lead">本机共 5 路母线继电器 + 1 路门极驱动辅源使能（<code>DR_DRV_EN</code>）。<code>BUS1+</code> 固定接 <code>VMBUS+</code>，<code>BUS2-</code> 固定接 <code>VMBUS- / PBUS-</code>；两桥各带约 240 µF 母线电容（泄放时间常数 τ ≈ 374 s），<code>VMBUS</code> 无大电容（300~500 ms 自动归零）。</p>
+
+    <div class="fig">
+      <svg viewBox="0 0 980 300" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr0" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+          </marker>
+        </defs>
+        <!-- Left: Bridge 1 & 2 -->
+        <rect x="20" y="26" width="170" height="96" rx="10" fill="#eef6ff" stroke="#2f6feb" stroke-width="1.8"/>
+        <text x="105" y="54" text-anchor="middle" font-size="14" font-weight="700" fill="#1e3a8a">DAB 桥 1 (BUS1)</text>
+        <text x="105" y="76" text-anchor="middle" font-size="12" fill="#334155">电容 ≈ 240 µF</text>
+        <text x="105" y="96" text-anchor="middle" font-size="11.5" fill="#475569">B12 建压目标 100 V</text>
+
+        <rect x="20" y="178" width="170" height="96" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+        <text x="105" y="206" text-anchor="middle" font-size="14" font-weight="700" fill="#115e59">DAB 桥 2 (BUS2)</text>
+        <text x="105" y="228" text-anchor="middle" font-size="12" fill="#334155">电容 ≈ 240 µF</text>
+        <text x="105" y="248" text-anchor="middle" font-size="11.5" fill="#475569">B12 建压目标 80 V</text>
+
+        <!-- Topology Relay Box -->
+        <rect x="235" y="20" width="290" height="260" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="6,4"/>
+        <text x="380" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="#475569">串 / 并联互斥切换区（严禁同时吸合）</text>
+
+        <!-- BUS1+ to VMBUS+ -->
+        <line x1="190" y1="58" x2="575" y2="58" stroke="#dc2626" stroke-width="2.2"/>
+        <text x="275" y="52" font-size="11" fill="#b91c1c">BUS1+ 直连 VMBUS+</text>
+
+        <!-- K_parP -->
+        <rect x="275" y="76" width="195" height="44" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.6"/>
+        <text x="372" y="95" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f766e">K_parP_gpio33（并正）</text>
+        <text x="372" y="112" text-anchor="middle" font-size="11" fill="#475569">VMBUS+ &lt;-&gt; BUS2+（Pin53）</text>
+
+        <!-- K_ser -->
+        <rect x="275" y="136" width="195" height="44" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6"/>
+        <text x="372" y="155" text-anchor="middle" font-size="12.5" font-weight="700" fill="#6d28d9">K_ser_gpio11（串联）</text>
+        <text x="372" y="172" text-anchor="middle" font-size="11" fill="#475569">BUS1- &lt;-&gt; BUS2+（Pin52）</text>
+
+        <!-- K_parN -->
+        <rect x="275" y="196" width="195" height="44" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.6"/>
+        <text x="372" y="215" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f766e">K_parN_gpio60（并负）</text>
+        <text x="372" y="232" text-anchor="middle" font-size="11" fill="#475569">BUS1- &lt;-&gt; VMBUS-（Pin44）</text>
+
+        <!-- BUS2- to VMBUS- -->
+        <line x1="190" y1="256" x2="950" y2="256" stroke="#334155" stroke-width="2.2"/>
+        <text x="372" y="272" text-anchor="middle" font-size="11" fill="#334155">BUS2- 直连 VMBUS- / PBUS-（总负）</text>
+
+        <!-- VMBUS node -->
+        <rect x="555" y="34" width="108" height="54" rx="9" fill="#fef3c7" stroke="#d97706" stroke-width="1.8"/>
+        <text x="609" y="56" text-anchor="middle" font-size="13.5" font-weight="700" fill="#92400e">VMBUS</text>
+        <text x="609" y="75" text-anchor="middle" font-size="11" fill="#92400e">无大电容</text>
+
+        <!-- K_pre + R_pre and K_main -->
+        <line x1="663" y1="60" x2="700" y2="60" stroke="#dc2626" stroke-width="2"/>
+        <line x1="700" y1="60" x2="700" y2="145" stroke="#dc2626" stroke-width="2"/>
+
+        <rect x="700" y="36" width="150" height="48" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
+        <text x="775" y="56" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b45309">K_pre_gpio26 + R_pre</text>
+        <text x="775" y="74" text-anchor="middle" font-size="11" fill="#475569">软起预充（Pin58）</text>
+
+        <rect x="700" y="120" width="150" height="48" rx="8" fill="#ffffff" stroke="#dc2626" stroke-width="1.6"/>
+        <text x="775" y="140" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b91c1c">K_main_gpio55</text>
+        <text x="775" y="158" text-anchor="middle" font-size="11" fill="#475569">主继旁路（Pin43）</text>
+
+        <line x1="850" y1="60" x2="880" y2="60" stroke="#dc2626" stroke-width="2"/>
+        <line x1="850" y1="145" x2="880" y2="145" stroke="#dc2626" stroke-width="2"/>
+        <line x1="880" y1="60" x2="880" y2="145" stroke="#dc2626" stroke-width="2"/>
+
+        <!-- VPBUS -->
+        <rect x="880" y="76" width="84" height="58" rx="9" fill="#fee2e2" stroke="#dc2626" stroke-width="1.8"/>
+        <text x="922" y="100" text-anchor="middle" font-size="13.5" font-weight="700" fill="#991b1b">VPBUS</text>
+        <text x="922" y="120" text-anchor="middle" font-size="11" fill="#991b1b">外部 PCS</text>
+
+        <!-- Aux power badge -->
+        <rect x="555" y="192" width="305" height="48" rx="9" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6"/>
+        <text x="707" y="212" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1d4ed8">驱动辅源：BOARD_GPIO_DRV_EN（GPIO25 / Pin57）</text>
+        <text x="707" y="230" text-anchor="middle" font-size="11" fill="#334155">1 = 放开全桥门极驱动供电；0 = 切断驱动电源（任何故障当拍拉低）</text>
+      </svg>
+      <div class="cap">图 0：5 路母线继电器与驱动辅源硬件连接示意。串联模式吸 <code>K_ser</code>（断并正/并负）；并联模式先吸 <code>K_parP</code> 再吸 <code>K_parN</code>（断串联）。</div>
+    </div>
+
+    <table>
+      <thead><tr><th>逻辑名 / 宏</th><th>GPIO / Pin</th><th>原理图丝印</th><th>控制函数</th><th>作用与互斥要求</th></tr></thead>
+      <tbody>
+        <tr><td><code>K_pre_gpio26</code></td><td class="num-col">GPIO26 / Pin58</td><td><code>DR_SOFT_RLY</code></td><td><code>AppGpio_K_pre_gpio26_Set</code></td><td>串预充电阻 <code>R_pre</code>；仅在 B4 双向拉平阶段吸合，合 <code>K_main</code> 满 40 ms 后断开</td></tr>
+        <tr><td><code>K_main_gpio55</code></td><td class="num-col">GPIO55 / Pin43</td><td><code>DR_BUS+_RLY</code></td><td><code>AppGpio_K_main_gpio55_Set</code></td><td>旁路 <code>K_pre + R_pre</code>；B4 拉平过关后吸合，稳态承载主电流</td></tr>
+        <tr><td><code>K_ser_gpio11</code></td><td class="num-col">GPIO11 / Pin52</td><td><code>DR_BUS2-_RLY</code></td><td><code>AppGpio_K_ser_gpio11_Set</code></td><td>三相串联（<code>runMode = 1</code>）：连 <code>BUS1- &lt;-&gt; BUS2+</code>，与 <code>K_parP/K_parN</code> 严格互斥</td></tr>
+        <tr><td><code>K_parP_gpio33</code></td><td class="num-col">GPIO33 / Pin53</td><td><code>DR_BUS2+_RLY</code></td><td><code>AppGpio_K_parP_gpio33_Set</code></td><td>单相并联（<code>runMode = 0</code>）：先吸合连 <code>VMBUS+ &lt;-&gt; BUS2+</code>，测完再补合并负</td></tr>
+        <tr><td><code>K_parN_gpio60</code></td><td class="num-col">GPIO60 / Pin44</td><td><code>DR_BUS1-_RLY</code></td><td><code>AppGpio_K_parN_gpio60_Set</code></td><td>单相并联（<code>runMode = 0</code>）：后吸合连 <code>BUS1- &lt;-&gt; VMBUS-</code>，把两桥拉平</td></tr>
+        <tr><td><code>BOARD_GPIO_DRV_EN</code></td><td class="num-col">GPIO25 / Pin57</td><td><code>DR_DRV_EN</code></td><td><code>AppGpio_DrvEnSet</code></td><td>门极驱动辅源开关；<code>AppGpio_PowerSafeOff()</code> 一键将 5 继电器 + 本脚全部拉低</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ===================================================================== -->
+  <section id="s1">
+    <div class="sec-head"><span class="sec-num">1</span><h2>统一内部流全景（为什么砍掉外部有电 A 分支）</h2></div>
+    <p class="lead">旧方案按入口 <code>VPBUS &gt; 30 V</code> 分成有电 A 支路和无电 B 支路，存在两大隐患：① 外部 PV/PCS 中途掉电会把健康继电器误报拒动；② 并联有电先充桥 2 到 400 V 再合 <code>K_parN</code> 会造成两颗 240 µF 电容 400 V 无电阻直连。新版彻底合并为<strong>单一内部主线</strong>。</p>
+
+    <div class="legend">
+      <span class="lg-item"><i class="lg-box lg-act"></i>白底：一步动作</span>
+      <span class="lg-item"><i class="lg-box lg-chk"></i>浅黄底：一个判断（橙字 = 不成立怎么走）</span>
+      <span class="lg-item"><i class="lg-box lg-ret"></i>虚线框：做完本步即返回 / 退场</span>
+      <span class="lg-item"><i class="lg-box lg-pit"></i>「易错」= 读/改代码容易想错的点，不是 bug</span>
+    </div>
+
+    <div class="fig">
+      <svg viewBox="0 0 980 250" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+          </marker>
+        </defs>
+        <!-- Row 1 -->
+        <rect x="16" y="26" width="142" height="68" rx="9" fill="#fff" stroke="#64748b" stroke-width="1.6"/>
+        <text x="24" y="42" font-size="10.5" font-weight="700" fill="#2f6feb">0</text>
+        <text x="87" y="54" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">STATIC_CHK</text>
+        <text x="87" y="72" text-anchor="middle" font-size="11" fill="#475569">5 路全断静置 400 ms</text>
+        <text x="87" y="86" text-anchor="middle" font-size="10.5" fill="#d97706">VMBUS&gt;30 → 报码 1</text>
+
+        <line x1="158" y1="60" x2="188" y2="60" stroke="#475569" stroke-width="1.6" marker-end="url(#arr1)"/>
+
+        <rect x="190" y="26" width="142" height="68" rx="9" fill="#fef9c3" stroke="#d97706" stroke-width="1.6"/>
+        <text x="198" y="42" font-size="10.5" font-weight="700" fill="#b45309">1</text>
+        <text x="261" y="54" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">B_DRV_WAIT</text>
+        <text x="261" y="72" text-anchor="middle" font-size="11" fill="#475569">开辅源等 4 ms</text>
+        <text x="261" y="86" text-anchor="middle" font-size="10.5" fill="#d97706">V1&gt;100且V2&gt;80 → 跳 B3</text>
+
+        <line x1="332" y1="60" x2="362" y2="60" stroke="#475569" stroke-width="1.6" marker-end="url(#arr1)"/>
+
+        <rect x="364" y="26" width="166" height="68" rx="9" fill="#fff" stroke="#2f6feb" stroke-width="1.6"/>
+        <text x="372" y="42" font-size="10.5" font-weight="700" fill="#2f6feb">2</text>
+        <text x="447" y="54" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">B12_DUAL_PROBE</text>
+        <text x="447" y="72" text-anchor="middle" font-size="11" fill="#475569">双桥同步建 100V/80V</text>
+        <text x="447" y="86" text-anchor="middle" font-size="10.5" fill="#475569">查桥短路 + 串/并粘连</text>
+
+        <!-- Skip arrow from B_DRV_WAIT to B3 -->
+        <path d="M 261 94 L 261 114 L 645 114 L 645 96" fill="none" stroke="#0d9488" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arr1)"/>
+        <text x="447" y="110" text-anchor="middle" font-size="10.5" fill="#0f766e">已有余电（V1 &gt; 100 V 且 V2 &gt; 80 V）免发波直达 B3</text>
+
+        <line x1="530" y1="60" x2="560" y2="60" stroke="#475569" stroke-width="1.6" marker-end="url(#arr1)"/>
+
+        <rect x="562" y="26" width="166" height="68" rx="9" fill="#fff" stroke="#7c3aed" stroke-width="1.6"/>
+        <text x="570" y="42" font-size="10.5" font-weight="700" fill="#6d28d9">3</text>
+        <text x="645" y="54" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">B3 串/并联吸合</text>
+        <text x="645" y="72" text-anchor="middle" font-size="11" fill="#475569">串: K_ser | 并: parP→parN</text>
+        <text x="645" y="86" text-anchor="middle" font-size="10.5" fill="#475569">K_pre/K_main 仍断开</text>
+
+        <line x1="728" y1="60" x2="758" y2="60" stroke="#475569" stroke-width="1.6" marker-end="url(#arr1)"/>
+
+        <rect x="760" y="26" width="204" height="68" rx="9" fill="#fff" stroke="#d97706" stroke-width="1.6"/>
+        <text x="768" y="42" font-size="10.5" font-weight="700" fill="#b45309">4</text>
+        <text x="862" y="54" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">B4_PRE_PROBE</text>
+        <text x="862" y="72" text-anchor="middle" font-size="11" fill="#475569">合 K_pre 双向拉平内外母线</text>
+        <text x="862" y="86" text-anchor="middle" font-size="10.5" fill="#475569">区分短路(14)/开路(15)/超时(2)</text>
+
+        <!-- Down to row 2 -->
+        <path d="M 862 94 L 862 152 L 800 152" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arr1)"/>
+
+        <!-- Row 2 (right to left) -->
+        <rect x="612" y="124" width="186" height="56" rx="9" fill="#fff" stroke="#16a34a" stroke-width="1.6"/>
+        <text x="620" y="140" font-size="10.5" font-weight="700" fill="#15803d">5</text>
+        <text x="705" y="150" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">MAIN_CLOSE</text>
+        <text x="705" y="168" text-anchor="middle" font-size="11" fill="#475569">合 K_main 等 40 ms 吸稳</text>
+
+        <line x1="612" y1="152" x2="576" y2="152" stroke="#475569" stroke-width="1.6" marker-end="url(#arr1)"/>
+
+        <rect x="372" y="124" width="202" height="56" rx="9" fill="#fef9c3" stroke="#d97706" stroke-width="1.6"/>
+        <text x="380" y="140" font-size="10.5" font-weight="700" fill="#b45309">6</text>
+        <text x="473" y="150" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">PRE_OPEN_CHK</text>
+        <text x="473" y="168" text-anchor="middle" font-size="11" fill="#475569">断 K_pre 观察 80 ms 防抖</text>
+
+        <line x1="372" y1="152" x2="334" y2="152" stroke="#475569" stroke-width="1.6" marker-end="url(#arr1)"/>
+
+        <rect x="148" y="124" width="184" height="56" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8"/>
+        <text x="156" y="140" font-size="10.5" font-weight="700" fill="#15803d">7</text>
+        <text x="240" y="150" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">DONE → SM_STATE_GPIO</text>
+        <text x="240" y="168" text-anchor="middle" font-size="11" fill="#166534">再等 50 ms → PRECHECK → RUN</text>
+
+        <!-- Fault bar -->
+        <rect x="16" y="200" width="948" height="36" rx="8" fill="#fff1f2" stroke="#e11d48" stroke-dasharray="5,4"/>
+        <text x="490" y="222" text-anchor="middle" font-size="12.5" font-weight="700" fill="#9f1239">任意一步异常 → Relay_Fail(err)：当拍 OST+软封波 → PowerSafeOff(5 继电器+辅源全拉低) → 记 stRelay.err → 置继电器故障回 INIT</text>
+      </svg>
+      <div class="cap">图 1：统一内部自检主线。步骤 0~3 全程与外部 <code>VPBUS</code> 物理隔离，步骤 4 才合 <code>K_pre</code> 接触外部母线。</div>
+    </div>
+
+    <div class="ex">
+      <div class="tag">普通举例</div>
+      <p>把外部母线想成小区总水管，把本机想成屋里的两只水箱。旧做法是看总水管有没有水就分两套流程，结果刚查到一半物业停水，系统误以为自家阀门坏了。新做法是<strong>先关紧入户总阀（<code>K_pre/K_main</code>）</strong>：第 0 步看屋里干管漏不漏水（抓入户阀粘连），接着在屋里把两只水箱先打到 100 V / 80 V、把串并联阀门全部测完合好，最后一步才拧开带限流电阻的入户软起阀 <code>K_pre</code> 与外面联通。</p>
+    </div>
+
+    <div class="pit">
+      <div class="tag">易错（不是 bug）</div>
+      <p>读代码时别以为「砍掉了有电分支，外部有电就测不出入口粘连了」。第 0 步 <code>STATIC_CHK</code> 静置 400 ms 时 5 路全断，只要外部有电且 <code>K_pre</code> 或 <code>K_main</code> 粘连，<code>VMBUS</code> 就会被拉到 &gt; 30 V，直接报 <code>RELAY_ERR_STATIC_STUCK (1)</code>。</p>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <section id="s2">
+    <div class="sec-head"><span class="sec-num">2</span><h2>辅源（<code>DR_DRV_EN</code> / GPIO25）全生命周期逻辑</h2></div>
+    <p class="lead">本机软件可控的功率辅源脚是 <code>BOARD_GPIO_DRV_EN</code>（GPIO25 / Pin57 / 丝印 <code>DR_DRV_EN</code>），由 <code>AppGpio_DrvEnSet(on)</code> 控制，高电平放开全桥门极驱动供电，低电平切断驱动供电。</p>
+
+    <div class="fig">
+      <svg viewBox="0 0 980 230" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+          </marker>
+        </defs>
+        <!-- Timeline axis -->
+        <rect x="16" y="24" width="136" height="72" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+        <text x="84" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#334155">上电 / INIT</text>
+        <text x="84" y="65" text-anchor="middle" font-size="11.5" fill="#64748b">DR_DRV_EN = 0</text>
+        <text x="84" y="83" text-anchor="middle" font-size="10.5" fill="#64748b">每 2ms 重压低</text>
+
+        <line x1="152" y1="60" x2="178" y2="60" stroke="#475569" stroke-width="1.5" marker-end="url(#arr2)"/>
+
+        <rect x="180" y="24" width="142" height="72" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+        <text x="251" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#334155">STATIC_CHK</text>
+        <text x="251" y="65" text-anchor="middle" font-size="11.5" fill="#64748b">DR_DRV_EN = 0</text>
+        <text x="251" y="83" text-anchor="middle" font-size="10.5" fill="#64748b">静置 400 ms</text>
+
+        <line x1="322" y1="60" x2="348" y2="60" stroke="#475569" stroke-width="1.5" marker-end="url(#arr2)"/>
+
+        <rect x="350" y="24" width="154" height="72" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8"/>
+        <text x="427" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#166534">进 B_DRV_WAIT</text>
+        <text x="427" y="65" text-anchor="middle" font-size="11.5" font-weight="700" fill="#15803d">DR_DRV_EN = 1</text>
+        <text x="427" y="83" text-anchor="middle" font-size="10.5" fill="#166534">等 4 ms 建稳再发波</text>
+
+        <line x1="504" y1="60" x2="530" y2="60" stroke="#475569" stroke-width="1.5" marker-end="url(#arr2)"/>
+
+        <rect x="532" y="24" width="194" height="72" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+        <text x="629" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#166534">B12 → B3 → B4 → 主继</text>
+        <text x="629" y="65" text-anchor="middle" font-size="11.5" fill="#15803d">保持 DR_DRV_EN = 1</text>
+        <text x="629" y="83" text-anchor="middle" font-size="10.5" fill="#166534">B12 结束只封 PWM 不关辅源</text>
+
+        <line x1="726" y1="60" x2="752" y2="60" stroke="#475569" stroke-width="1.5" marker-end="url(#arr2)"/>
+
+        <rect x="754" y="24" width="210" height="72" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.8"/>
+        <text x="859" y="46" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e40af">GPIO → PRECHECK → RUN</text>
+        <text x="859" y="65" text-anchor="middle" font-size="11.5" fill="#1d4ed8">50 ms 后复写 DR_DRV_EN = 1</text>
+        <text x="859" y="83" text-anchor="middle" font-size="10.5" fill="#1e40af">openTest 旁路时也由此处兜底拉高</text>
+
+        <!-- Fault/Shutdown branch -->
+        <path d="M 427 96 L 427 148" fill="none" stroke="#dc2626" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arr2)"/>
+        <path d="M 629 96 L 629 148" fill="none" stroke="#dc2626" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arr2)"/>
+        <path d="M 859 96 L 859 148" fill="none" stroke="#dc2626" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arr2)"/>
+
+        <rect x="180" y="150" width="784" height="58" rx="9" fill="#fff1f2" stroke="#dc2626" stroke-width="1.6" stroke-dasharray="6,4"/>
+        <text x="572" y="174" text-anchor="middle" font-size="13" font-weight="700" fill="#991b1b">任意时刻关机 / 故障 / 升级 / Relay_Fail / 进 Boot</text>
+        <text x="572" y="195" text-anchor="middle" font-size="11.5" fill="#7f1d1d">先封波（DAB_PWM_OstStop + Stop）→ 再调 AppGpio_PowerSafeOff()：5 路继电器 + DR_DRV_EN 当拍全部拉低为 0</text>
+      </svg>
+      <div class="cap">图 2：驱动辅源 <code>DR_DRV_EN</code>（GPIO25）全生命周期状态图。</div>
+    </div>
+
+    <table>
+      <thead><tr><th>阶段 / 调用点</th><th><code>DR_DRV_EN</code></th><th>为什么这样设计</th></tr></thead>
+      <tbody>
+        <tr><td>上电初始化 <code>AppGpio_Init</code> &amp; <code>Handle_Init</code></td><td><span class="badge b-off">0（低）</span></td><td><code>INIT</code> 每 2 ms 重压一次 <code>AppGpio_PowerSafeOff()</code>，停在 INIT 多久安全面就锁多久</td></tr>
+        <tr><td><code>STATIC_CHK</code> 静置 400 ms</td><td><span class="badge b-off">0（低）</span></td><td>静置查静态粘连期间不放开驱动供电，杜绝误触发</td></tr>
+        <tr><td><code>STATIC_CHK</code> 过关 → <code>B_DRV_WAIT</code></td><td><span class="badge b-on">1（高）</span></td><td>拉高后等 <code>RELAY_T_DRV_WAIT = 2</code> 拍（<strong>4 ms</strong>）让驱动电源轨建立，再进 <code>B12</code> 发波</td></tr>
+        <tr><td><code>B12</code> 停波 → <code>B3</code> → <code>B4</code> → <code>MAIN_CLOSE</code></td><td><span class="badge b-on">1（高）</span></td><td><code>Relay_StopProbePwm()</code> 只用 OST + 软封波锁死 PWM，保持辅源不断电，避免反复上下电抖动</td></tr>
+        <tr><td><code>SM_STATE_GPIO</code>（<code>Handle_Gpio</code>）</td><td><span class="badge b-on">1（高）</span></td><td>空等 <code>SM_T_GPIO_DELAY = 25</code> 拍（<strong>50 ms</strong>）后再次 <code>AppGpio_DrvEnSet(1U)</code>：既给触点弹跳留缓冲，也给 <code>openTest = 1</code> 旁路跳过 B12 时兜底打开辅源</td></tr>
+        <tr><td><code>Relay_Fail</code> / <code>SM_ForceInit</code> / <code>Board_PrepareForBoot</code></td><td><span class="badge b-err">0（低）</span></td><td>先硬封波再调用 <code>AppGpio_PowerSafeOff()</code>，把 5 路继电器与 <code>DR_DRV_EN</code> 同拍拉低</td></tr>
+      </tbody>
+    </table>
+
+    <div class="pit">
+      <div class="tag">易错（不是 bug）</div>
+      <p><code>AppGpio_DrvEnSet(1U)</code> 在 <code>STATIC_CHK</code> 末尾和 <code>Handle_Gpio</code> 里各调了一次，不是重复冗余：正常自检走 <code>STATIC_CHK → B_DRV_WAIT</code> 时提前开辅源供 B12 发波；当 <code>SysCmd.bit.openTest == 1</code> 旁路掉整段自检直接返回 1 进 <code>SM_STATE_GPIO</code> 时，靠 <code>Handle_Gpio</code> 里的那一次把驱动辅源打开。</p>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <section id="s3">
+    <div class="sec-head"><span class="sec-num">3</span><h2>步骤 0~2：静置、跳步与 B12 双桥同步建压</h2></div>
+    <p class="lead"><code>RLY_STEP_STATIC_CHK</code> 静置 400 ms 查静态粘连与并联超压；<code>RLY_STEP_B_DRV_WAIT</code> 等 4 ms 后按 <code>V1 &gt; 100 V &amp;&amp; V2 &gt; 80 V</code> 决定跳步还是双桥同步建压；<code>B12</code> 由 <strong>ISR（逐拍封波）+ 1 ms（软爬 + 短路计数）+ 2 ms（判到位/粘连/超时）</strong>三层协作。</p>
+
+    <div class="fig">
+      <svg viewBox="0 0 980 390" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+          </marker>
+        </defs>
+        <!-- Left column: 2ms main flow -->
+        <text x="20" y="20" font-size="12" font-weight="700" fill="#1d4ed8">2 ms 主步进（Relay_Step2ms）</text>
+
+        <rect x="20" y="32" width="260" height="58" rx="9" fill="#fef9c3" stroke="#d97706" stroke-width="1.6"/>
+        <text x="28" y="48" font-size="10.5" font-weight="700" fill="#b45309">1</text>
+        <text x="150" y="55" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">静置满 400 ms 且 VMBUS ≤ 30 V？</text>
+        <text x="150" y="76" text-anchor="middle" font-size="11" fill="#d97706">未满 → 返回等；&gt;30 V → 报码 1(STATIC_STUCK)</text>
+
+        <line x1="150" y1="90" x2="150" y2="112" stroke="#475569" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+        <rect x="20" y="114" width="260" height="58" rx="9" fill="#fef9c3" stroke="#d97706" stroke-width="1.6"/>
+        <text x="28" y="130" font-size="10.5" font-weight="700" fill="#b45309">2</text>
+        <text x="150" y="137" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">并联时内部或外部超 500 V 了吗？</text>
+        <text x="150" y="158" text-anchor="middle" font-size="11" fill="#d97706">超 500 V → 报码 6；正常 → 开辅源进 B_DRV_WAIT</text>
+
+        <line x1="150" y1="172" x2="150" y2="194" stroke="#475569" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+        <rect x="20" y="196" width="260" height="58" rx="9" fill="#fef9c3" stroke="#d97706" stroke-width="1.6"/>
+        <text x="28" y="212" font-size="10.5" font-weight="700" fill="#b45309">3</text>
+        <text x="150" y="219" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">等满 4 ms，已有 V1&gt;100 且 V2&gt;80？</text>
+        <text x="150" y="240" text-anchor="middle" font-size="11" fill="#d97706">已有 → 跳过发波直进 B3；不够 → 解锁 PWM 进 B12</text>
+
+        <line x1="150" y1="254" x2="150" y2="276" stroke="#475569" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+        <rect x="20" y="278" width="260" height="92" rx="9" fill="#fff" stroke="#2f6feb" stroke-width="1.6"/>
+        <text x="28" y="294" font-size="10.5" font-weight="700" fill="#2f6feb">4</text>
+        <text x="150" y="302" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">B12：双桥都到 目标-5 V 了吗？</text>
+        <text x="150" y="322" text-anchor="middle" font-size="11" fill="#475569">• probeOcCnt ≥ 60 且 &lt;20 V → 报码 11/12</text>
+        <text x="150" y="340" text-anchor="middle" font-size="11" fill="#475569">• VMBUS 跳升 ≥ 20 V → 按最接近报码 3/4/5</text>
+        <text x="150" y="358" text-anchor="middle" font-size="11" fill="#15803d">• 都到位 → 一起关波进 B3；500 ms 超时报 17/18</text>
+
+        <!-- Middle column: 1ms task -->
+        <text x="330" y="20" font-size="12" font-weight="700" fill="#0f766e">1 ms 任务（Relay_ProbeDuty1ms）</text>
+        <rect x="330" y="32" width="300" height="338" rx="12" fill="#f0fdfa" stroke="#99f6e4"/>
+
+        <rect x="346" y="48" width="268" height="54" rx="8" fill="#fff" stroke="#0d9488" stroke-width="1.5"/>
+        <text x="354" y="64" font-size="10.5" font-weight="700" fill="#0f766e">A</text>
+        <text x="480" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="#16203a">读并清零 probeOcHit1 / 2</text>
+        <text x="480" y="88" text-anchor="middle" font-size="11" fill="#475569">拿到本 1 ms 内 ISR 是否顶过 2 A</text>
+
+        <line x1="480" y1="102" x2="480" y2="122" stroke="#0d9488" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+        <rect x="346" y="124" width="268" height="72" rx="8" fill="#fef9c3" stroke="#d97706" stroke-width="1.5"/>
+        <text x="354" y="140" font-size="10.5" font-weight="700" fill="#b45309">B</text>
+        <text x="480" y="146" text-anchor="middle" font-size="12.5" font-weight="700" fill="#16203a">设定 &gt; 40 V 且顶流且 &lt; 20 V？</text>
+        <text x="480" y="165" text-anchor="middle" font-size="11" fill="#475569">是 → probeOcCnt++（满 60 = 60 ms）</text>
+        <text x="480" y="183" text-anchor="middle" font-size="11" fill="#d97706">否 → 立刻清 0（正常限流不算短路）</text>
+
+        <line x1="480" y1="196" x2="480" y2="216" stroke="#0d9488" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+        <rect x="346" y="218" width="268" height="62" rx="8" fill="#fef9c3" stroke="#d97706" stroke-width="1.5"/>
+        <text x="354" y="234" font-size="10.5" font-weight="700" fill="#b45309">C</text>
+        <text x="480" y="240" text-anchor="middle" font-size="12.5" font-weight="700" fill="#16203a">有未到压桥且瞬时电流 &gt; 2 A？</text>
+        <text x="480" y="262" text-anchor="middle" font-size="11" fill="#d97706">是或都到压 → 停在原地返回，不加占空比</text>
+
+        <line x1="480" y1="280" x2="480" y2="300" stroke="#0d9488" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+        <rect x="346" y="302" width="268" height="52" rx="8" fill="#fff" stroke="#0d9488" stroke-width="1.5" stroke-dasharray="5,4"/>
+        <text x="354" y="318" font-size="10.5" font-weight="700" fill="#0f766e">D</text>
+        <text x="480" y="324" text-anchor="middle" font-size="12.5" font-weight="700" fill="#16203a">probeDuty += 0.5%（封顶 32.5%）</text>
+        <text x="480" y="342" text-anchor="middle" font-size="11" fill="#475569">返回，交 ISR 直通发波</text>
+
+        <!-- Right column: ISR -->
+        <text x="664" y="20" font-size="12" font-weight="700" fill="#7c3aed">高频中断（Dab_Ctrl_fun）</text>
+        <rect x="664" y="32" width="298" height="338" rx="12" fill="#f5f3ff" stroke="#ddd6fe"/>
+
+        <rect x="680" y="54" width="266" height="50" rx="8" fill="#fff" stroke="#7c3aed" stroke-width="1.5"/>
+        <text x="813" y="76" text-anchor="middle" font-size="12.5" font-weight="700" fill="#16203a">两桥初始占空比 = probeDuty</text>
+        <text x="813" y="94" text-anchor="middle" font-size="11" fill="#475569">直通高低压两侧，不走放电映射</text>
+
+        <line x1="813" y1="104" x2="813" y2="128" stroke="#7c3aed" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+        <rect x="680" y="130" width="266" height="72" rx="8" fill="#fef9c3" stroke="#d97706" stroke-width="1.5"/>
+        <text x="813" y="152" text-anchor="middle" font-size="12.5" font-weight="700" fill="#16203a">单桥 |BusCurr| &gt; 2.0 A 吗？</text>
+        <text x="813" y="172" text-anchor="middle" font-size="11" fill="#b91c1c">是 → 置 probeOcHit = 1，本桥 f32D = 0</text>
+        <text x="813" y="190" text-anchor="middle" font-size="11" fill="#d97706">否 → 继续看是否已到目标电压</text>
+
+        <line x1="813" y1="202" x2="813" y2="226" stroke="#7c3aed" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+        <rect x="680" y="228" width="266" height="58" rx="8" fill="#fef9c3" stroke="#d97706" stroke-width="1.5"/>
+        <text x="813" y="250" text-anchor="middle" font-size="12.5" font-weight="700" fill="#16203a">单桥 BusVolt ≥ 目标（100 / 80 V）？</text>
+        <text x="813" y="272" text-anchor="middle" font-size="11" fill="#d97706">是 → 本桥自封 f32D = 0；否 → 正常发波</text>
+
+        <line x1="813" y1="286" x2="813" y2="306" stroke="#7c3aed" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+        <rect x="680" y="308" width="266" height="46" rx="8" fill="#fff" stroke="#7c3aed" stroke-width="1.5" stroke-dasharray="5,4"/>
+        <text x="813" y="336" text-anchor="middle" font-size="12" font-weight="700" fill="#16203a">Dab_Pwm_DisUpdate(f32D, f32D) 返回</text>
+      </svg>
+      <div class="cap">图 3：步骤 0~2 的三层节拍分工。中断里不算 <code>f32Vset</code>、不计数，只做逐拍封波和置 1 位锁存标志。</div>
+    </div>
+
+    <div class="num">
+      <div class="tag">数字算一遍</div>
+      <p>① <strong>占空比上限为什么是 <code>0.325f</code></strong>：按最低电池电压 <code>22 V</code>、变压器变比 <code>DAB_TURNS_RATIO = 14</code>、直通占空比算，<code>22 × 14 × 0.325 = 100.1 V</code>，刚好够桥 1 建满 <code>100 V</code>。<br>
+      ② <strong>正常建压为什么不会误报短路</strong>：每桥电容 <code>240 µF</code>，按 <code>2 A</code> 限流从 <code>0 V</code> 充到 <code>20 V</code> 只需 <code>240 µF × 20 V ÷ 2 A = 2.4 ms</code>；而开环设定爬到 <code>40 V</code>（<code>duty ≈ 13%</code>）要 <code>26 ms</code>，此时正常桥电压早已越过 <code>20 V</code>。<br>
+      ③ <strong>为什么短路计数不能放 ISR 里按连续周期数</strong>：ISR 过 <code>2 A</code> 封波 1 拍，下一开关周期电流就掉回 <code>≤ 2 A</code>，如果在 ISR 里 <code>else</code> 清零，计数永远在 0 和 1 之间跳。改成 ISR 置 <code>probeOcHit = 1</code>、1 ms 读清计数后，短路时 1 ms 内几十个周期必顶流，连满 <code>60</code> 拍 = 准确的 <strong>60 ms</strong> 稳报 <code>11 / 12</code>。</p>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <section id="s4">
+    <div class="sec-head"><span class="sec-num">4</span><h2>步骤 3：B3 串/并联吸合（互斥分叉与 10 V 拉平）</h2></div>
+    <p class="lead">进 B3 前双桥已彻底封波（<code>V1 ≈ 100 V</code>、<code>V2 ≈ 80 V</code>，或已有更高余电），且 <code>K_pre / K_main</code> 保持断开。B3 三步共用 <code>Relay_StepB3Close()</code> 引擎：连续稳满 <code>50 ms</code> 过关，满 <code>200 ms</code> 不贴合报对应拒动。</p>
+
+    <div class="fig">
+      <svg viewBox="0 0 980 280" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+          </marker>
+        </defs>
+        <!-- Entry decision -->
+        <rect x="20" y="102" width="186" height="66" rx="9" fill="#fef9c3" stroke="#d97706" stroke-width="1.6"/>
+        <text x="28" y="118" font-size="10.5" font-weight="700" fill="#b45309">1</text>
+        <text x="113" y="128" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">runMode 是串联还是并联？</text>
+        <text x="113" y="150" text-anchor="middle" font-size="11" fill="#d97706">先拍 VMBUS / V1 / V2 快照</text>
+
+        <!-- Upper branch: SERIES -->
+        <path d="M 206 122 L 248 122 L 248 58 L 284 58" fill="none" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#arr4)"/>
+        <text x="248" y="48" text-anchor="middle" font-size="11" font-weight="700" fill="#6d28d9">串联 (1)</text>
+
+        <rect x="286" y="20" width="414" height="78" rx="9" fill="#fff" stroke="#7c3aed" stroke-width="1.6"/>
+        <text x="294" y="36" font-size="10.5" font-weight="700" fill="#6d28d9">2a</text>
+        <text x="493" y="44" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">合 K_ser：VMBUS 贴上 V1+V2（&lt; 30 V）满 50 ms？</text>
+        <text x="493" y="64" text-anchor="middle" font-size="11" fill="#475569">入口单次塌压检查：原 ≥50 V 掉到 &lt;20 V → 报码 10(HIDDEN_SHORT)</text>
+        <text x="493" y="83" text-anchor="middle" font-size="11" fill="#d97706">满 200 ms 仍不贴 → 报码 7(SER_OPEN)</text>
+
+        <path d="M 700 58 L 748 58 L 748 122 L 774 122" fill="none" stroke="#7c3aed" stroke-width="1.6" marker-end="url(#arr4)"/>
+
+        <!-- Lower branch: PARALLEL -->
+        <path d="M 206 148 L 248 148 L 248 206 L 284 206" fill="none" stroke="#0d9488" stroke-width="1.8" marker-end="url(#arr4)"/>
+        <text x="248" y="224" text-anchor="middle" font-size="11" font-weight="700" fill="#0f766e">并联 (0)</text>
+
+        <rect x="286" y="164" width="194" height="86" rx="9" fill="#fff" stroke="#0d9488" stroke-width="1.6"/>
+        <text x="294" y="180" font-size="10.5" font-weight="700" fill="#0f766e">2b</text>
+        <text x="383" y="188" text-anchor="middle" font-size="12.5" font-weight="700" fill="#16203a">先合 K_parP（并正）</text>
+        <text x="383" y="207" text-anchor="middle" font-size="11" fill="#475569">|VMBUS - V2| &lt; 30 V</text>
+        <text x="383" y="224" text-anchor="middle" font-size="10.5" fill="#475569">入口查单次塌压(码 10)</text>
+        <text x="383" y="241" text-anchor="middle" font-size="10.5" fill="#d97706">200 ms 不贴 → 报码 8</text>
+
+        <line x1="480" y1="206" x2="506" y2="206" stroke="#0d9488" stroke-width="1.6" marker-end="url(#arr4)"/>
+
+        <rect x="508" y="164" width="192" height="86" rx="9" fill="#fef9c3" stroke="#d97706" stroke-width="1.6"/>
+        <text x="516" y="180" font-size="10.5" font-weight="700" fill="#b45309">3b</text>
+        <text x="604" y="188" text-anchor="middle" font-size="12.5" font-weight="700" fill="#16203a">补合 K_parN（并负）</text>
+        <text x="604" y="207" text-anchor="middle" font-size="11" font-weight="700" fill="#b91c1c">拉平 &lt;max(10V,4%×V1)</text>
+        <text x="604" y="224" text-anchor="middle" font-size="10.5" fill="#475569">合闸前 |V1−V2|≤30V；稳满 50 ms</text>
+        <text x="604" y="241" text-anchor="middle" font-size="10.5" fill="#d97706">200 ms 不平 → 报码 9</text>
+
+        <path d="M 700 206 L 748 206 L 748 148 L 774 148" fill="none" stroke="#0d9488" stroke-width="1.6" marker-end="url(#arr4)"/>
+
+        <!-- Merge into B4 -->
+        <rect x="776" y="98" width="188" height="74" rx="9" fill="#fff" stroke="#d97706" stroke-width="1.8"/>
+        <text x="784" y="114" font-size="10.5" font-weight="700" fill="#b45309">4</text>
+        <text x="870" y="124" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">Relay_EnterB4</text>
+        <text x="870" y="143" text-anchor="middle" font-size="11" fill="#475569">复查并联 VPBUS ≤ 500 V</text>
+        <text x="870" y="160" text-anchor="middle" font-size="11" fill="#15803d">拍 vMbusSnap → 合 K_pre</text>
+      </svg>
+      <div class="cap">图 4：B3 串/并联互斥吸合流程。串联看 <code>30 V</code> 贴合，并联并正看 <code>30 V</code> 贴合，并负收紧到 <code>10 V</code>（<code>RELAY_V_PARN_EQ</code>）。</div>
+    </div>
+
+    <div class="num">
+      <div class="tag">数字算一遍</div>
+      <p>B12 结束时 <code>V1 = 100 V</code>、<code>V2 = 80 V</code>、<code>VMBUS = 0 V</code>。<br>
+      • <strong>并联正常</strong>：先合 <code>K_parP</code>，<code>VMBUS</code> 跳到 <code>80 V</code>（<code>|80 - 80| = 0 &lt; 30 V</code>）稳 50 ms 过关；再合 <code>K_parN</code>，两颗 240 µF 电容均压到 <code>~90 V</code>（压差仅 20 V，冲击极小），<code>|90 - 90| = 0 &lt; 10 V</code> 过关。<br>
+      • <strong><code>K_parN</code> 拒动开路</strong>：<code>V1 = 100 V</code>、<code>V2 = 80 V</code>、<code>VMBUS = 80 V</code>。差值 <code>20 V</code> 大于 <code>max(10, 4%×100)=10 V</code>，稳不住，满 <code>200 ms</code> 报 <code>RELAY_ERR_PARN_OPEN (9)</code>。<br>
+      • <strong>串联正常</strong>：合 <code>K_ser</code> 后 <code>VMBUS</code> 跳到 <code>180 V</code>（<code>|180 - (100+80)| = 0 &lt; 30 V</code>），稳 50 ms 进 B4。</p>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <section id="s5">
+    <div class="sec-head"><span class="sec-num">5</span><h2>步骤 4~6：B4 双向预充与合主继断预充</h2></div>
+    <p class="lead">进入 B4 前，串/并联已经全部吸稳，<code>VMBUS</code> 处于约 <code>90 V</code>（并联）或 <code>180 V</code>（串联）。此时合 <code>K_pre</code>，无论是内部给空母线充电还是外部 <code>400 V / 800 V</code> 给内部软充，都走同一套双向判据。</p>
+
+    <div class="fig">
+      <svg viewBox="0 0 980 290" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr5" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+          </marker>
+        </defs>
+        <!-- B4 3 checks -->
+        <rect x="20" y="24" width="290" height="66" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6"/>
+        <text x="28" y="40" font-size="10.5" font-weight="700" fill="#15803d">1</text>
+        <text x="165" y="48" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">VPBUS ≥ 5 V 且 |VPBUS - VMBUS| &lt; 15 V？</text>
+        <text x="165" y="70" text-anchor="middle" font-size="11" fill="#166534">连续稳满 20 ms → 合 K_main 进步骤 5</text>
+
+        <line x1="165" y1="90" x2="165" y2="112" stroke="#475569" stroke-width="1.5" marker-end="url(#arr5)"/>
+
+        <rect x="20" y="114" width="290" height="66" rx="9" fill="#fff1f2" stroke="#dc2626" stroke-width="1.6"/>
+        <text x="28" y="130" font-size="10.5" font-weight="700" fill="#b91c1c">2</text>
+        <text x="165" y="138" text-anchor="middle" font-size="13" font-weight="700" fill="#991b1b">VMBUS 跌 ≥ 25 V 且 VPBUS &lt; 3 V？</text>
+        <text x="165" y="160" text-anchor="middle" font-size="11" fill="#991b1b">连续 40 ms → 外部死短路，立刻报码 14(EXT_SHORT)</text>
+
+        <line x1="165" y1="180" x2="165" y2="202" stroke="#475569" stroke-width="1.5" marker-end="url(#arr5)"/>
+
+        <rect x="20" y="204" width="290" height="72" rx="9" fill="#fef9c3" stroke="#d97706" stroke-width="1.6"/>
+        <text x="28" y="220" font-size="10.5" font-weight="700" fill="#b45309">3</text>
+        <text x="165" y="226" text-anchor="middle" font-size="12.5" font-weight="700" fill="#16203a">基础窗 400 ms 到了吗？（起压续窗 400 ms）</text>
+        <text x="165" y="246" text-anchor="middle" font-size="11" fill="#475569">• 窗尽仍未拉平 → 一律报码 2(PRE_TIMEOUT)</text>
+        <text x="165" y="264" text-anchor="middle" font-size="11" fill="#475569">• 失败上限 800 ms；贴平优先可软拖到约 818 ms</text>
+
+        <!-- Right side: MAIN_CLOSE -> PRE_OPEN_CHK -> DONE -->
+        <line x1="310" y1="57" x2="366" y2="57" stroke="#16a34a" stroke-width="1.8" marker-end="url(#arr5)"/>
+
+        <rect x="368" y="24" width="184" height="66" rx="9" fill="#fff" stroke="#16a34a" stroke-width="1.6"/>
+        <text x="376" y="40" font-size="10.5" font-weight="700" fill="#15803d">4</text>
+        <text x="460" y="48" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">MAIN_CLOSE</text>
+        <text x="460" y="70" text-anchor="middle" font-size="11" fill="#475569">等 40 ms 吸稳 → 断 K_pre</text>
+
+        <line x1="552" y1="57" x2="584" y2="57" stroke="#475569" stroke-width="1.6" marker-end="url(#arr5)"/>
+
+        <rect x="586" y="24" width="212" height="66" rx="9" fill="#fef9c3" stroke="#d97706" stroke-width="1.6"/>
+        <text x="594" y="40" font-size="10.5" font-weight="700" fill="#b45309">5</text>
+        <text x="692" y="48" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">PRE_OPEN_CHK（80 ms）</text>
+        <text x="692" y="70" text-anchor="middle" font-size="11" fill="#d97706">|VP-VM| ≥ 30 V 连 20 ms → 报码 16</text>
+
+        <line x1="798" y1="57" x2="828" y2="57" stroke="#16a34a" stroke-width="1.6" marker-end="url(#arr5)"/>
+
+        <rect x="830" y="24" width="134" height="66" rx="9" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8" stroke-dasharray="5,4"/>
+        <text x="897" y="52" text-anchor="middle" font-size="13.5" font-weight="700" fill="#166534">DONE</text>
+        <text x="897" y="72" text-anchor="middle" font-size="11" fill="#166534">返回 1 进 GPIO</text>
+
+        <!-- Summary callout on right bottom -->
+        <rect x="368" y="114" width="596" height="162" rx="12" fill="#f8fafc" stroke="#cbd5e1"/>
+        <text x="386" y="140" font-size="13" font-weight="700" fill="#1e3a8a">B4 四种现场工况一眼对照（以并联 VMBUS = 90 V 为例）</text>
+        <text x="386" y="168" font-size="12" fill="#334155">① 外部无电 0 V（正常大电容）：90 V 经 R_pre 充到均衡 45 V，满足 ≥10 V 且差 &lt;15 V → 过关</text>
+        <text x="386" y="196" font-size="12" fill="#334155">② 外部有电 400 V（正常在线）：400 V 经 R_pre 把 VMBUS 从 90 V 充到 400 V → 过关</text>
+        <text x="386" y="224" font-size="12" fill="#334155">③ 外部 400 V 中途脱网（非短路）：VMBUS 反向把外部电容拉平到 ≥10 V → 照常过关，不误报</text>
+        <text x="386" y="252" font-size="12" fill="#b91c1c">④ 窗尽仍未拉平（含 |VMBUS| 几乎不动）：一律报码 2(PRE_TIMEOUT)；码 15 保留不置位</text>
+      </svg>
+      <div class="cap">图 5：B4 双向预充与收尾。码 14 只走快速跌压；普通超时统一码 2。贴平分支优先于超时，失败上限 800 ms，成功合主继可软拖到约 818 ms。</div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <section id="s6">
+    <div class="sec-head"><span class="sec-num">6</span><h2>运行期轻载兜底与生产测试旁路</h2></div>
+    <p class="lead">等压重启（如外部与内部恰好都是 400 V）时，开机静态压差看不出某颗继电器开路，由 <code>RAMP_CLOSE / RUN</code> 态的 <code>Relay_RunCheck2ms()</code> 在带载 <code>≥ 2 A</code> 时兜底抓出。</p>
+
+    <div class="fig">
+      <svg viewBox="0 0 980 185" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arr6" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+          </marker>
+        </defs>
+        <rect x="20" y="28" width="184" height="66" rx="9" fill="#fef9c3" stroke="#d97706" stroke-width="1.6"/>
+        <text x="28" y="44" font-size="10.5" font-weight="700" fill="#b45309">1</text>
+        <text x="112" y="54" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">openTest == 0 且</text>
+        <text x="112" y="72" text-anchor="middle" font-size="12" fill="#16203a">|Ibus1 + Ibus2| ≥ 2 A？</text>
+
+        <line x1="204" y1="61" x2="238" y2="61" stroke="#475569" stroke-width="1.5" marker-end="url(#arr6)"/>
+
+        <rect x="240" y="28" width="194" height="66" rx="9" fill="#fef9c3" stroke="#d97706" stroke-width="1.6"/>
+        <text x="248" y="44" font-size="10.5" font-weight="700" fill="#b45309">2</text>
+        <text x="337" y="54" text-anchor="middle" font-size="13" font-weight="700" fill="#16203a">|VPBUS - VMBUS| ≥ 30 V？</text>
+        <text x="337" y="75" text-anchor="middle" font-size="11" fill="#d97706">超差 → 记码 16(MAIN_OPEN)</text>
+
+        <line x1="434" y1="61" x2="468" y2="61" stroke="#475569" stroke-width="1.5" marker-end="url(#arr6)"/>
+
+        <rect x="470" y="28" width="236" height="66" rx="9" fill="#fef9c3" stroke="#d97706" stroke-width="1.6"/>
+        <text x="478" y="44" font-size="10.5" font-weight="700" fill="#b45309">3</text>
+        <text x="588" y="52" text-anchor="middle" font-size="12.5" font-weight="700" fill="#16203a">拓扑电压与 VPBUS 差 ≥ 30 V？</text>
+        <text x="588" y="72" text-anchor="middle" font-size="11" fill="#475569">串: V1+V2(码7) | 并: V2(码8) / V1(码9)</text>
+
+        <line x1="706" y1="61" x2="740" y2="61" stroke="#475569" stroke-width="1.5" marker-end="url(#arr6)"/>
+
+        <rect x="742" y="28" width="222" height="66" rx="9" fill="#fff1f2" stroke="#dc2626" stroke-width="1.6" stroke-dasharray="5,4"/>
+        <text x="750" y="44" font-size="10.5" font-weight="700" fill="#b91c1c">4</text>
+        <text x="853" y="54" text-anchor="middle" font-size="13" font-weight="700" fill="#991b1b">连续 25 拍（50 ms）超差？</text>
+        <text x="853" y="75" text-anchor="middle" font-size="11" fill="#991b1b">满 50 ms → Relay_Fail(u16Err) 停机</text>
+
+        <rect x="20" y="118" width="944" height="48" rx="9" fill="#eff6ff" stroke="#93c5fd"/>
+        <text x="492" y="147" text-anchor="middle" font-size="12.5" fill="#1e40af">生产开环测试旁路（<code>SysCmd.bit.openTest == 1</code>）：跳过整段电压自检，直接吸合 <code>K_pre + K_main</code> 及当前 <code>runMode</code> 拓扑进 <code>GPIO</code>，并屏蔽运行期兜底。</text>
+      </svg>
+      <div class="cap">图 6：运行期轻载兜底 <code>Relay_RunCheck2ms()</code> 与生产测试旁路逻辑。</div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <section id="s7">
+    <div class="sec-head"><span class="sec-num">7</span><h2>19 项细分诊断码与标定参数表</h2></div>
+    <p class="lead">所有故障都在 <code>stRelay.err</code> 留存细分码，并同步置位 <code>Fault_SetRelay()</code>。只要开机命令 <code>onoffcmd</code> 仍为 1，机器停在 <code>INIT</code> 锁死不重起；主动关机（<code>onoffcmd = 0</code>）时 <code>UpdateShutdownFlag()</code> 自动清故障位与 <code>stRelay.err</code>。</p>
+
+    <table>
+      <thead><tr><th>码</th><th>枚举名（<code>RelayErr_e</code>）</th><th>触发条件</th><th>优先排查方向</th></tr></thead>
+      <tbody>
+        <tr><td class="num-col">0</td><td><code>RELAY_ERR_NONE</code></td><td>正常</td><td>—</td></tr>
+        <tr><td class="num-col">1</td><td><code>RELAY_ERR_STATIC_STUCK</code></td><td>5 路全断静置 400 ms 后 <code>VMBUS &gt; 30 V</code></td><td>外部有电时查 <code>K_pre / K_main</code> 粘连；无电余电时查 <code>K_ser / K_parP / K_parN</code> 粘连或 VMBUS 采样漂移</td></tr>
+        <tr><td class="num-col">2</td><td><code>RELAY_ERR_PRE_TIMEOUT</code></td><td>B4 续窗失败上限 800 ms 仍未拉平（含 <code>|VMBUS|</code> 几乎不动；无电流不实锤开路）</td><td>外部电容极大/悬空、<code>R_pre</code> 偏大/虚焊、外部重载、或 <code>K_pre</code> 可能拒动</td></tr>
+        <tr><td class="num-col">3</td><td><code>RELAY_ERR_SER_STUCK</code></td><td>B12 期间 <code>VMBUS</code> 跳升且贴近 <code>V1 + V2</code></td><td><code>K_ser_gpio11</code> 触点粘连或驱动常高</td></tr>
+        <tr><td class="num-col">4</td><td><code>RELAY_ERR_PARP_STUCK</code></td><td>B12 期间 <code>VMBUS</code> 跳升且更贴近 <code>V2</code></td><td><code>K_parP_gpio33</code> 触点粘连或驱动常高</td></tr>
+        <tr><td class="num-col">5</td><td><code>RELAY_ERR_PARN_STUCK</code></td><td>B12 期间 <code>VMBUS</code> 跳升且更贴近 <code>V1</code></td><td><code>K_parN_gpio60</code> 触点粘连或驱动常高</td></tr>
+        <tr><td class="num-col">6</td><td><code>RELAY_ERR_RESIDUAL_HIGH</code></td><td>并联模式下内部余电或外部 <code>VPBUS &gt; 500 V</code></td><td>单相并联误接三相 800 V 母线，或 <code>runMode</code> 配置错误</td></tr>
+        <tr><td class="num-col">7</td><td><code>RELAY_ERR_SER_OPEN</code></td><td>B3 串联 200 ms 不贴 <code>V1+V2</code>（运行期带载兜底已不调用）</td><td><code>K_ser_gpio11</code> 线圈断路/未吸合/驱动三极管损坏</td></tr>
+        <tr><td class="num-col">8</td><td><code>RELAY_ERR_PARP_OPEN</code></td><td>B3 并正 200 ms 不贴 <code>V2</code>（运行期带载兜底已不调用）</td><td><code>K_parP_gpio33</code> 线圈断路/未吸合</td></tr>
+        <tr><td class="num-col">9</td><td><code>RELAY_ERR_PARN_OPEN</code></td><td>B3 并负 200 ms 仍未拉平到 <code>max(10 V, 4%×V1)</code>（运行期带载兜底已不调用）</td><td><code>K_parN_gpio60</code> 线圈断路/未吸合</td></tr>
+        <tr><td class="num-col">10</td><td><code>RELAY_ERR_HIDDEN_SHORT</code></td><td>B3 串/并正入口原 ≥50 V 的桥合闸瞬间塌到 &lt;20 V</td><td>串联与并联继电器存在隐藏互短（如一颗粘连另一颗又吸合）</td></tr>
+        <tr><td class="num-col">11</td><td><code>RELAY_ERR_BR1_SHORT</code></td><td>B12 硬件 OST 跳闸未过，或 1 ms 设定 &gt;40 V 连续顶 2 A 满 60 ms 且 <code>V1 &lt; 20 V</code></td><td>桥 1 功率管/电容短路，或双粘连短路</td></tr>
+        <tr><td class="num-col">12</td><td><code>RELAY_ERR_BR2_SHORT</code></td><td>B12 1 ms 设定 &gt;40 V 连续顶 2 A 满 60 ms 且 <code>V2 &lt; 20 V</code></td><td>桥 2 功率管/电容短路，或双粘连短路</td></tr>
+        <tr><td class="num-col">13</td><td><code>RELAY_ERR_ENTRY_STUCK</code></td><td>保留诊断码</td><td>统一内部流程中由码 1 在 <code>STATIC_CHK</code> 捕获</td></tr>
+        <tr><td class="num-col">14</td><td><code>RELAY_ERR_EXT_SHORT</code></td><td>B4 <code>VMBUS</code> 跌 ≥25 V 且 <code>VPBUS &lt; 3 V</code> 连 40 ms（仅快路径）</td><td>外部 PCS 母线正负短路或极重阻性负载</td></tr>
+        <tr><td class="num-col">15</td><td><code>RELAY_ERR_PRE_OPEN</code></td><td>保留码；B4 不再置位，原「几乎不动」并入码 2</td><td>—</td></tr>
+        <tr><td class="num-col">16</td><td><code>RELAY_ERR_MAIN_OPEN</code></td><td>断 <code>K_pre</code> 后 80 ms 内压差 ≥30 V 连 20 ms（运行期带载兜底已不调用）</td><td><code>K_main_gpio55</code> 拒动或接触电阻异常</td></tr>
+        <tr><td class="num-col">17</td><td><code>RELAY_ERR_BR1_TIMEOUT</code></td><td>B12 满 500 ms 桥 1 仍未到 <code>95 V</code>（未顶流短路）</td><td>桥 1 驱动未发波、辅源异常或电池欠压</td></tr>
+        <tr><td class="num-col">18</td><td><code>RELAY_ERR_BR2_TIMEOUT</code></td><td>B12 满 500 ms 桥 2 仍未到 <code>75 V</code>（未顶流短路）</td><td>桥 2 驱动未发波或采样通道异常</td></tr>
+      </tbody>
+    </table>
+
+    <table>
+      <thead><tr><th>标定宏（<code>App_Relay.h</code>）</th><th>当前值</th><th>物理含义</th></tr></thead>
+      <tbody>
+        <tr><td><code>RELAY_V_ZERO</code> / <code>RELAY_V_DIFF_OK</code></td><td class="num-col"><code>30.0f</code> V</td><td>静置归零底限 / 通用压差收敛与拒动门槛</td></tr>
+        <tr><td><code>RELAY_V_B1_TARGET</code> / <code>RELAY_V_B1_B2_GAP</code></td><td class="num-col"><code>100.0f</code> / <code>20.0f</code> V</td><td>B12 桥 1 目标 100 V，桥 2 目标 80 V（错开 20 V）</td></tr>
+        <tr><td><code>RELAY_V_PARN_EQ</code></td><td class="num-col"><code>10.0f</code> V</td><td>B3 并负拉平底限；实际门槛 <code>max(10 V, 4%×V1)</code></td></tr>
+        <tr><td><code>RELAY_PROBE_DUTY_STEP</code> / <code>MAX</code></td><td class="num-col"><code>0.005f</code> / <code>0.400f</code></td><td>1 ms 软爬步长 0.5%，上限 40%（覆盖 18~30 V 电池）</td></tr>
+        <tr><td><code>RELAY_PROBE_CURR_MAX_A</code> / <code>MAIN_CHK_CURR_A</code></td><td class="num-col"><code>2.0f</code> A</td><td>B12 逐拍限流封波门槛 / 运行期轻载兜底电流门槛（函数保留，状态机不调用）</td></tr>
+        <tr><td><code>RELAY_V_PROBE_SET_STEP</code> / <code>N_PROBE_SHORT_OC</code></td><td class="num-col"><code>40.0f</code> V / <code>5U</code></td><td>14×Vbat×duty 超 40 V 且连续顶流 5 ms 判桥短路</td></tr>
+        <tr><td><code>RELAY_T_STATIC_WAIT</code> / <code>T_DRV_WAIT</code></td><td class="num-col"><code>200U</code> (400 ms) / <code>2U</code> (4 ms)</td><td>静置时间 / 驱动辅源建稳等待</td></tr>
+        <tr><td><code>RELAY_T_PROBE_MAX</code> / <code>T_B3_CLOSE_MAX</code></td><td class="num-col"><code>250U</code> (500 ms) / <code>100U</code> (200 ms)</td><td>B12 建压超时 / B3 单颗继电器吸合超时</td></tr>
+        <tr><td><code>RELAY_T_B4_PRE_PROBE</code> / <code>T_B4_EXTEND</code></td><td class="num-col"><code>200U</code> (400 ms) / <code>200U</code> (400 ms)</td><td>B4 基础窗 / 续窗；失败上限 800 ms（贴平成功可软拖到约 818 ms）</td></tr>
+        <tr><td><code>RELAY_T_MAIN_ON</code> / <code>T_PRE_OPEN_CHK</code></td><td class="num-col"><code>20U</code> (40 ms) / <code>40U</code> (80 ms)</td><td>合主继机械吸合等待 / 断预充压差观察窗</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ===================================================================== -->
+  <section id="s8">
+    <div class="sec-head"><span class="sec-num">8</span><h2>代码索引与现场排查速查</h2></div>
+    <p class="lead">改参数只改 <code>App_Relay.h</code>；改状态流转看 <code>App_Relay.c</code>；改底层管脚看 <code>ConfigChip_BoardCfg.h</code> 与 <code>App_Gpio.c</code>。</p>
+    <table>
+      <thead><tr><th>文件</th><th>关键函数 / 段</th><th>职责</th></tr></thead>
+      <tbody>
+        <tr><td><code>1_TaskApp/include/App_Relay.h</code></td><td><code>RelayStep_e</code> / <code>RelayErr_e</code> / <code>RelayCtx_t</code></td><td>全部子步骤、19 项诊断码、标定宏与共享上下文</td></tr>
+        <tr><td><code>1_TaskApp/source/App_Relay.c</code></td><td><code>Relay_Step2ms</code> / <code>Relay_RunCheck2ms</code> / <code>Relay_ProbeDuty1ms</code></td><td>2 ms 主步进、运行期兜底、1 ms 软爬与 60 ms 短路统计</td></tr>
+        <tr><td><code>2_InterruptApp/source/Interrupt_CtrlDab.c</code></td><td><code>Dab_Ctrl_fun</code> ①b 段</td><td>B12 高频逐拍 &gt;2 A 封波（置 <code>probeOcHit1/2</code>）与到压自封</td></tr>
+        <tr><td><code>1_TaskApp/source/App_StateMachine.c</code></td><td><code>Handle_Init</code> / <code>Handle_Relay</code> / <code>Handle_Gpio</code> / <code>UpdateShutdownFlag</code></td><td>起机调用 <code>Relay_Start()</code>，过关进 <code>GPIO</code> 复写辅源，主动关机清诊断码</td></tr>
+        <tr><td><code>1_TaskApp/source/App_Gpio.c</code></td><td><code>AppGpio_PowerSafeOff</code> / <code>AppGpio_DrvEnSet</code> / <code>AppGpio_K_*_Set</code></td><td>5 路继电器 + <code>DR_DRV_EN</code> 辅源的底层写脚与一键安全关断</td></tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</div>
+
+<script>
+  const links = document.querySelectorAll('.toc a');
+  const secs = [...links].map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        links.forEach(l => l.classList.toggle('active', l.getAttribute('href') === '#' + e.target.id));
+      }
+    });
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  secs.forEach(s => io.observe(s));
+</script>
+</body>
+</html>

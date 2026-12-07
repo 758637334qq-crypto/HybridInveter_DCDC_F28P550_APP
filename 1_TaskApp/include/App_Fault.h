@@ -86,6 +86,10 @@ typedef char RetryWinCheck_t[((FAULT_N_SHORT_LOCK_WIN <= 65535U) &&
 #define FAULT_N_BAT_UV_REC         (1000U)    /* 1000 拍，约 5s */
 #define FAULT_N_MODE_OV            (4U)       /* 模式电压保护触发 4 拍 = 20ms */
 #define FAULT_N_MODE_OV_REC        (2000U)    /* 模式电压保护恢复 2000 拍 = 10s */
+#define FAULT_V_PRE_DIFF           (30.0f)    /* 起机桥压差门槛（并联 |V1−V2|；盖住 B12 的 20 V 错开） [V] */
+#define FAULT_V_PRE_DIFF_REC       (25.0f)    /* 起机桥压差恢复（回差 5 V） [V] */
+#define FAULT_N_PRE_VDIFF          (2U)       /* 起机桥压差触发 2 拍 = 10ms（快于运行期压差） */
+#define FAULT_N_PRE_VDIFF_REC      (2000U)    /* 起机桥压差恢复 2000 拍 = 10s */
 
 /* ---- 快保护拍数（Fault_FastProtect 在 ISR 中调用，1 拍 = ISR 周期；
  *      FAST_REC_N 例外：用于 5ms 恢复任务）---- */
@@ -117,7 +121,8 @@ typedef enum
     FAULT_BIT_CMPSS_IDD2_OCP,    /* bit9  CMPSS 硬件跳闸：通道 1 过流（正/负向共用） */
     FAULT_BIT_SOFT_TO,           /* bit10 软起超时（本态连续 50s 未收敛；对齐 Anker uPre_Tim_ov） */
     FAULT_BIT_BAT_UV,            /* bit11 电池欠压 */
-    FAULT_BIT_MODE_OV            /* bit12 模式电压保护（按串/并门槛判内部余电或并联外部超限） */
+    FAULT_BIT_MODE_OV,           /* bit12 模式电压保护（按串/并门槛判内部余电或并联外部超限） */
+    FAULT_BIT_PRE_VDIFF          /* bit13 起机桥压差（并联 |V1−V2|；仅非闭环快判，与运行期不平衡分开） */
 } FaultBit_e;
 
 typedef enum
