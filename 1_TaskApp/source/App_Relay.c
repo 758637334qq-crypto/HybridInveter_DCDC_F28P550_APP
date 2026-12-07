@@ -120,9 +120,10 @@ static void Relay_StartProbePwm(float f32Target1, float f32Target2)
  * 2. 公共子步骤引擎：进 B3、B3 三步共用检查、进 B4、双桥粘连定位
  * ========================================================================== */
 
-/* 拍下当前母线快照，按模式合第一颗串/并联继电器并进 B3 */
+/* 拍下当前母线快照，停试探后按模式合第一颗串/并联继电器并进 B3 */
 static void Relay_EnterB3(float f32Vmbus, float f32Vbus1, float f32Vbus2)
 {
+    Relay_StopProbePwm();
     stRelay.vMbusSnap = f32Vmbus;
     stRelay.vBus1Snap = f32Vbus1;
     stRelay.vBus2Snap = f32Vbus2;
@@ -135,6 +136,22 @@ static void Relay_EnterB3(float f32Vmbus, float f32Vbus1, float f32Vbus2)
     {
         Relay_SetTopo(0U, 1U, 0U);
         Relay_EnterStep((Uint16)RLY_STEP_B3_PARP_CLOSE);
+    }
+}
+
+/* 压差未达并负均压门槛：只充矮桥到高桥；已够近才进 B3（与 3c 同一门槛，避免 100/80 差 20 V 被 30 V 放行） */
+static void Relay_GoB3(float f32Vmbus, float f32Vbus1, float f32Vbus2)
+{
+    float f32Hi  = __fmax(f32Vbus1, f32Vbus2);
+    float f32Thr = __fmax(RELAY_V_PARN_EQ, 0.04f * f32Hi);
+
+    if (fabsf(f32Vbus1 - f32Vbus2) >= f32Thr)
+    {
+        Relay_StartProbePwm(f32Hi, f32Hi);
+    }
+    else
+    {
+        Relay_EnterB3(f32Vmbus, f32Vbus1, f32Vbus2);
     }
 }
 
@@ -234,7 +251,13 @@ void Relay_ClearErr(void)
     stRelay.err = (Uint16)RELAY_ERR_NONE;
 }
 
-/* 进 SM_STATE_RELAY 时启动自检：锁存本趟拓扑模式，5 路全断进 400 ms 静置 */
+/* 关机 INIT：把设定 runMode 写进 stRelay.mode，故障门槛跟最新设定；运行态不调 */
+void Relay_SyncMode(void)
+{
+    stRelay.mode = Relay_SelectMode();
+}
+
+/* 进 SM_STATE_RELAY 时启动自检：再锁存本趟拓扑，5 路全断进 400 ms 静置 */
 void Relay_Start(void)
 {
     Relay_Reset();
@@ -293,16 +316,17 @@ Uint16 Relay_Step2ms(void)
             return 0U;
         }
 
-        /* 步骤 1：等驱动 4 ms；已有 V1 > 100 V 且 V2 > 80 V 直进 B3，否则双桥开环建压 */
+        /* 步骤 1：等驱动 4 ms；已到 140/120 走 GoB3（内部会均压），否则双桥建压 */
         case RLY_STEP_B_DRV_WAIT:
         {
             if (stRelay.tick >= RELAY_T_DRV_WAIT)
             {
                 float f32T1 = RELAY_V_B1_TARGET;
                 float f32T2 = RELAY_V_B1_TARGET - RELAY_V_B1_B2_GAP;
+
                 if ((f32Vbus1 > f32T1) && (f32Vbus2 > f32T2))
                 {
-                    Relay_EnterB3(f32Vmbus, f32Vbus1, f32Vbus2);
+                    Relay_GoB3(f32Vmbus, f32Vbus1, f32Vbus2);
                 }
                 else
                 {
@@ -312,7 +336,7 @@ Uint16 Relay_Step2ms(void)
             return 0U;
         }
 
-        /* 步骤 2：双桥同步建压（100 V / 80 V），查桥短路与串/并粘连，到位一起停波进 B3 */
+        /* 步骤 2：双桥同步建压（140 V / 120 V），查桥短路与串/并粘连，到位一起停波进 B3 */
         case RLY_STEP_B12_DUAL_PROBE:
         {
             Uint16 u16Br1Done = (f32Vbus1 >= (stRelay.probeTargetV1 - 5.0f)) ? 1U : 0U;
@@ -358,8 +382,7 @@ Uint16 Relay_Step2ms(void)
 
             if ((u16Br1Done != 0U) && (u16Br2Done != 0U))
             {
-                Relay_StopProbePwm();
-                Relay_EnterB3(f32Vmbus, f32Vbus1, f32Vbus2);
+                Relay_GoB3(f32Vmbus, f32Vbus1, f32Vbus2);
                 return 0U;
             }
             if (stRelay.tick >= RELAY_T_PROBE_MAX)
@@ -381,8 +404,7 @@ Uint16 Relay_Step2ms(void)
             return 0U;
         }
 
-        /* 步骤 3b：并联先合 K_parP，VMBUS 贴 V2 稳 50 ms；
-         * |V1−V2| 大冲击由故障模块 FAULT_BIT_PRE_VDIFF 起机快判，这里只合并负进 3c。 */
+        /* 步骤 3b：并联先合 K_parP，VMBUS 贴 V2 稳 50 ms；通过后合 K_parN */
         case RLY_STEP_B3_PARP_CLOSE:
         {
             if (Relay_StepB3Close(1U, Relay_VdiffOk(f32Vmbus, f32Vbus2),

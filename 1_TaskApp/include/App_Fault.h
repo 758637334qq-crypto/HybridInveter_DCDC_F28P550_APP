@@ -18,7 +18,7 @@
 #define FAULT_VBUS_OV_PAR          (500.0f)    /* 并联拓扑母线慢过压触发（单相机） [V] */
 #define FAULT_VBUS_OV_SER          (850.0f)    /* 串联拓扑母线慢过压触发（三相机） [V] */
 #define FAULT_VBUS_OV_HYST         (40.0f)     /* 母线慢过压迟滞（并 460 V / 串 810 V 恢复） [V] */
-/* 跟 stRelay.mode（Relay_Start 锁存的实际拓扑），不跟串口最新 runMode，避免错档。 */
+/* 跟 stRelay.mode：INIT 已跟 runMode 同步，进 RELAY 后锁本趟，不跟运行中串口晃。 */
 #define FAULT_VBUS_OV_THR()        ((stRelay.mode == (Uint16)RELAY_MODE_SERIES) ? FAULT_VBUS_OV_SER : FAULT_VBUS_OV_PAR)
 #define FAULT_VBUS_OV_REC_THR()    (FAULT_VBUS_OV_THR() - FAULT_VBUS_OV_HYST)
 #define FAULT_VBUS_UV              (350.0f)    /* 母线欠压触发：VM < 阈值 */
@@ -85,11 +85,7 @@ typedef char RetryWinCheck_t[((FAULT_N_SHORT_LOCK_WIN <= 65535U) &&
 #define FAULT_N_BAT_UV             (4U)       /* 4 拍 = 20ms */
 #define FAULT_N_BAT_UV_REC         (1000U)    /* 1000 拍，约 5s */
 #define FAULT_N_MODE_OV            (4U)       /* 模式电压保护触发 4 拍 = 20ms */
-#define FAULT_N_MODE_OV_REC        (2000U)    /* 模式电压保护恢复 2000 拍 = 10s */
-#define FAULT_V_PRE_DIFF           (30.0f)    /* 起机桥压差门槛（并联 |V1−V2|；盖住 B12 的 20 V 错开） [V] */
-#define FAULT_V_PRE_DIFF_REC       (25.0f)    /* 起机桥压差恢复（回差 5 V） [V] */
-#define FAULT_N_PRE_VDIFF          (2U)       /* 起机桥压差触发 2 拍 = 10ms（快于运行期压差） */
-#define FAULT_N_PRE_VDIFF_REC      (2000U)    /* 起机桥压差恢复 2000 拍 = 10s */
+#define FAULT_N_MODE_OV_REC        (400U)     /* 模式电压保护恢复 400 拍 = 2s */
 
 /* ---- 快保护拍数（Fault_FastProtect 在 ISR 中调用，1 拍 = ISR 周期；
  *      FAST_REC_N 例外：用于 5ms 恢复任务）---- */
@@ -121,8 +117,7 @@ typedef enum
     FAULT_BIT_CMPSS_IDD2_OCP,    /* bit9  CMPSS 硬件跳闸：通道 1 过流（正/负向共用） */
     FAULT_BIT_SOFT_TO,           /* bit10 软起超时（本态连续 50s 未收敛；对齐 Anker uPre_Tim_ov） */
     FAULT_BIT_BAT_UV,            /* bit11 电池欠压 */
-    FAULT_BIT_MODE_OV,           /* bit12 模式电压保护（按串/并门槛判内部余电或并联外部超限） */
-    FAULT_BIT_PRE_VDIFF          /* bit13 起机桥压差（并联 |V1−V2|；仅非闭环快判，与运行期不平衡分开） */
+    FAULT_BIT_MODE_OV            /* bit12 模式电压保护（按串/并门槛判内部余电或并联外部超限） */
 } FaultBit_e;
 
 typedef enum

@@ -616,7 +616,7 @@ static void Handle_Init(void)
         SM_ClearModeDebounce();                           /*    换向票箱清成 0 */
         RunState.curLowSealing = 0U;                      /*    禁向位清成 0, 两个方向都放开 */
         RunState.softStartArmed = 1U;                     /*    软起超时监视开始计时 */
-        Relay_Start();                                    /*    5 路全断进 RELAY，静置后再定模式并跑自检吸合 */
+        Relay_Start();                                    /*    5 路全断进 RELAY，锁存本趟模式后跑自检吸合 */
         SM_EnterState(SM_STATE_RELAY);                    /*    去 RELAY 跑继电器自检与吸合 */
     }
 }
@@ -806,6 +806,12 @@ void SM_Init(void)
 void SM_Step_2ms(void)
 {
     UpdateShutdownFlag();                                 /* ① 最先做: 关机/故障裁决 */
+
+    /* 关机 INIT：在分发句柄前跟设定同步拓扑；RELAY/运行态用本趟锁存，这里不动 */
+    if (RunState.state == SM_STATE_INIT)
+    {
+        Relay_SyncMode();
+    }
 
     switch (RunState.state)                               /* ② 按状态分发 */
     {

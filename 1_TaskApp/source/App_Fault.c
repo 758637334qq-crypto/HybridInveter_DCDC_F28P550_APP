@@ -32,7 +32,6 @@ typedef struct
         Uint16 powerOv;
         Uint16 vbusUn;
         Uint16 modeOv;
-        Uint16 preVdiff;
         Uint16 busShort;
         Uint16 sci;
         Uint16 offCurrHit;
@@ -346,18 +345,12 @@ static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16
     float  f32Vpbus    = stADC.PcsBusVolt.Filt.f32Filt10ms;
     float  f32Vmode    = (stRelay.mode == (Uint16)RELAY_MODE_SERIES)
                        ? (f32Vbus1 + f32Vbus2) : __fmax(f32Vbus1, f32Vbus2);
-    float  f32Vdiff    = Fault_Abs(f32Vbus1 - f32Vbus2);
     Uint16 u16ModeHit  = (Uint16)((f32Vmode > FAULT_VBUS_OV_THR()) ||
                                   ((stRelay.mode == (Uint16)RELAY_MODE_PARALLEL) &&
                                    (f32Vpbus > FAULT_VBUS_OV_PAR)));
     Uint16 u16ModeRec  = (Uint16)((f32Vmode <= FAULT_VBUS_OV_REC_THR()) &&
                                   ((stRelay.mode != (Uint16)RELAY_MODE_PARALLEL) ||
                                    (f32Vpbus <= (FAULT_VBUS_OV_PAR - FAULT_VBUS_OV_HYST))));
-    /* 起机桥压差：只在并联且未进闭环时快判；运行期母线不平衡另做慢判，不共用这一位 */
-    Uint16 u16PreDiffHit = (Uint16)((stRelay.mode == (Uint16)RELAY_MODE_PARALLEL) &&
-                                    (SM_IsClosedLoopActive() == 0U) &&
-                                    (f32Vdiff > FAULT_V_PRE_DIFF));
-    Uint16 u16PreDiffRec = (Uint16)(f32Vdiff <= FAULT_V_PRE_DIFF_REC);
     Uint16 u16ShortHit = (Uint16)((SM_IsClosedLoopActive() != 0U) &&
                                   (Ramp.v > FAULT_VBUS_SHORT_RAMP_MIN) &&
                                   (f32Iabs >= f32Lim) && (f32Vbus < FAULT_VBUS_SHORT));
@@ -383,11 +376,6 @@ static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16
     Fault_Level(&stFaultCnt.run.modeOv, FAULT_BIT_MODE_OV,
                 u16ModeHit, FAULT_N_MODE_OV,
                 u16ModeRec, FAULT_N_MODE_OV_REC);
-
-    /* 起机桥压差（并联 |V1−V2|>30 V，10 ms）；与 ISR 电流不平衡、运行期压差慢判分开 */
-    Fault_Level(&stFaultCnt.run.preVdiff, FAULT_BIT_PRE_VDIFF,
-                u16PreDiffHit, FAULT_N_PRE_VDIFF,
-                u16PreDiffRec, FAULT_N_PRE_VDIFF_REC);
 
     /* ② 母线过流 */
     Fault_Level(&stFaultCnt.run.ibusOv, FAULT_BIT_IBUS_OV,

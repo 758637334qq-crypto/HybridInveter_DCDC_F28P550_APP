@@ -15,10 +15,10 @@
  * 统一流程（不分外部有电/无电，免疫外部中途掉电/来电，2 ms 一拍）：
  *   1. STATIC_CHK：5 路全断静置 400 ms 等 VMBUS 归零；若 > 30 V 报静态粘连（外部
  *      有电时直接抓出 K_pre / K_main 粘连）。模式电压保护在故障模块跑，不耦合本流程。
- *   2. B_DRV_WAIT：开驱动等 4 ms；两桥已有 V1 > 100 V 且 V2 > 80 V 直接进 B3，
- *      否则进 B12 双桥同步开环建压（桥 1 到 100 V、桥 2 到 80 V 后一起停波）。
+ *   2. B_DRV_WAIT：开驱动等 4 ms；两桥已有 V1 > 140 V 且 V2 > 120 V 直接进 B3，
+ *      否则进 B12 双桥同步开环建压（桥 1 到 140 V、桥 2 到 120 V 后一起停波）。
  *   3. B3：保持 K_pre / K_main 断开，按 runMode 合串联或分步合并联（并负按 10 V
- *      判拉平），查拒动与隐藏短路。
+ *      判拉平；进 B3 前 GoB3 已按同一门槛均压），查拒动与隐藏短路。
  *   4. B4：合 K_pre 经 R_pre 双向拉平；快异常（跌>=25 V 且 VPBUS<3 V）否决合主继，
  *      证据不足统一超时报 2（不凭慢泄放报 14）-> 合 K_main -> 断 K_pre 观察 80 ms。
  *   5. Relay_RunCheck2ms：运行期轻载拒动兜底实现保留，但状态机不再调用
@@ -49,7 +49,7 @@ typedef enum
     RELAY_ERR_SER_STUCK     = 3U,   /* 3:  K_ser_gpio11 粘连 */
     RELAY_ERR_PARP_STUCK    = 4U,   /* 4:  K_parP_gpio33 粘连 */
     RELAY_ERR_PARN_STUCK    = 5U,   /* 5:  K_parN_gpio60 粘连 */
-    RELAY_ERR_RESIDUAL_HIGH = 6U,   /* 6:  保留；并联 |V1−V2| 大改报 FAULT_BIT_PRE_VDIFF */
+    RELAY_ERR_RESIDUAL_HIGH = 6U,   /* 6:  保留；大压差改由进 B3 前 Relay_GoB3 开环均压 */
     RELAY_ERR_SER_OPEN      = 7U,   /* 7:  K_ser_gpio11 拒动 */
     RELAY_ERR_PARP_OPEN     = 8U,   /* 8:  K_parP_gpio33 拒动 */
     RELAY_ERR_PARN_OPEN     = 9U,   /* 9:  K_parN_gpio60 拒动 */
@@ -69,7 +69,7 @@ typedef enum
     RLY_STEP_IDLE = 0U,         /* 空闲（停在 INIT） */
     RLY_STEP_STATIC_CHK,        /* 步骤 0：5 路全断静置 400 ms、查静态粘连与并联超压 */
     RLY_STEP_B_DRV_WAIT,        /* 步骤 1：开驱动等 4 ms；已有余电直进 B3，否则开环建压 */
-    RLY_STEP_B12_DUAL_PROBE,    /* 步骤 2：双桥同步开环软爬（桥 1 到 100 V，桥 2 到 80 V） */
+    RLY_STEP_B12_DUAL_PROBE,    /* 步骤 2：双桥同步开环软爬（桥 1 到 140 V，桥 2 到 120 V） */
     RLY_STEP_B3_SER_CLOSE,      /* 步骤 3a：合 K_ser，VMBUS 贴 V1+V2，查塌压 */
     RLY_STEP_B3_PARP_CLOSE,     /* 步骤 3b：先合 K_parP，VMBUS 贴 V2，查塌压 */
     RLY_STEP_B3_PARN_CLOSE,     /* 步骤 3c：再合 K_parN，两桥拉平 < max(10 V, 4%×V1) */
@@ -84,12 +84,15 @@ typedef enum
  * ========================================================================== */
 #define RELAY_V_ZERO                (30.0f)     /* 静置归零与 VMBUS 跳升底限 [V] */
 #define RELAY_V_DIFF_OK             (30.0f)     /* 通用压差收敛与拒动门槛 [V] */
-#define RELAY_V_PARN_PRE_CLOSE      (30.0f)     /* 与 FAULT_V_PRE_DIFF 对齐；B12 错开须低于此值 [V] */
-#define RELAY_V_PARN_EQ             (10.0f)     /* 合 K_parN 后拉平底限；实际门槛 max(10 V, 4%×V1) [V] */
+#define RELAY_V_PARN_PRE_CLOSE      (30.0f)     /* 合 K_parN 前 |V1−V2| 上限；须盖住 B12 的 20 V 错开 [V] */
+#define RELAY_V_PARN_EQ             (10.0f)     /* 合 K_parN 后拉平底限；实际 max(10 V, 4%×V1)；进 B3 前 GoB3 同门槛均压 [V] */
 #define RELAY_V_SNAP_JUMP           (20.0f)     /* B12 相对静置快照的 VMBUS 跳升门槛 [V] */
 #define RELAY_V_DIFF_TESTABLE       (50.0f)     /* B3 入口允许判隐藏短路的最小桥电压 [V] */
-#define RELAY_V_B1_TARGET           (100.0f)    /* B12 双桥试探：桥 1 目标电压 [V] */
-#define RELAY_V_B1_B2_GAP           (20.0f)     /* 桥 1 与桥 2 错开压差（桥 2 目标 = 80 V） [V] */
+/* B12 桥 1 目标 140 V（桥 2 = 140−20 = 120 V）。
+ * 单桥约 240 µF、泄放 τ≈374 s：停波后 50 ms（B3 吸稳窗）掉电
+ * ΔV≈V×t/τ = 140×0.05/374 ≈ 0.019 V，相对 140 V 可忽略，目标不再另加裕量。 */
+#define RELAY_V_B1_TARGET           (140.0f)    /* B12 双桥试探：桥 1 目标电压 [V] */
+#define RELAY_V_B1_B2_GAP           (20.0f)     /* 桥 1 与桥 2 错开压差（桥 2 目标 = 120 V） [V] */
 #define RELAY_V_SHORT_LOW           (20.0f)     /* 顶流短路或隐藏短路的电压塌陷门槛 [V] */
 #define RELAY_V_EXT_DROP            (25.0f)     /* B4 快异常：VMBUS 相对入口跌落门槛，配合否决合主继 [V] */
 #define RELAY_V_EXT_ALIVE           (3.0f)      /* B4 外部 VPBUS 已起压／快异常门槛 [V] */
@@ -125,7 +128,7 @@ typedef enum
 typedef struct
 {
     Uint16 step;            /* 当前子步骤（RelayStep_e） */
-    Uint16 mode;            /* 本趟在 Relay_Start() 锁存的拓扑模式（RelayMode_e） */
+    Uint16 mode;            /* 拓扑模式：INIT 由 Relay_SyncMode 跟 runMode；进 RELAY 再锁本趟 */
     Uint16 err;             /* 最近一次诊断码（RelayErr_e，0=正常） */
     Uint16 tick;            /* 当前子步骤停留拍数（2 ms 加一，切步清 0） */
     Uint16 stable;          /* 当前子步骤收敛或超差防抖计数（切步清 0） */
@@ -138,8 +141,8 @@ typedef struct
     Uint16 probeOcCnt2;     /* 1ms：桥 2 设定>40 V 且低压<20 V 时连续顶流毫秒数 */
     Uint16 probeOcShort1;   /* 1ms 数满门槛后锁存；2ms 原子读清，电压已恢复则丢弃 */
     Uint16 probeOcShort2;   /* 同上，桥 2 */
-    float  probeTargetV1;   /* ISR/1ms 读：桥 1 目标电压（默认 100 V） [V] */
-    float  probeTargetV2;   /* ISR/1ms 读：桥 2 目标电压（默认 80 V） [V] */
+    float  probeTargetV1;   /* ISR/1ms 读：桥 1 目标电压（默认 140 V） [V] */
+    float  probeTargetV2;   /* ISR/1ms 读：桥 2 目标电压（默认 120 V） [V] */
     float  probeDuty;       /* 1ms 软爬、ISR 直接使用的开环占空比 */
 
     float  vMbusZeroSnap;   /* 步骤 0 静置末的 VMBUS 残压快照 [V] */
@@ -156,6 +159,7 @@ extern volatile RelayCtx_t stRelay;
  * ========================================================================== */
 void   Relay_Reset(void);
 void   Relay_ClearErr(void);
+void   Relay_SyncMode(void);   /* 仅关机 INIT 调：mode 跟当前 runMode */
 void   Relay_Start(void);
 Uint16 Relay_Step2ms(void);
 void   Relay_RunCheck2ms(void);
