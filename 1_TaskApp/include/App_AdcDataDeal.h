@@ -103,7 +103,7 @@ typedef struct
     ST_DC       BatVolt;        /* ADRESULT_VDC_ADC    电池电压（1ms 换算） */
     ST_DC       BatCurr;        /* 低压电流粗估 ibus*vbus/vbat（1ms） */
 
-    float32     f32BusPowerFilt; /* VmBusVolt×|Ibus| 400ms 功率粗估 */
+    float32     f32BusPowerFilt; /* VmBusVolt×|Ibus| 400ms 功率粗估（串联 I 用两桥和/2） */
     float32     f32BusCurrSumNotch; /* 两桥电流和 100Hz 陷波：Notch2f_CurrSumIsr @10kHz 写，下垂读 */
 
     /* —— 校准参数：上电/零流校准写入，ISR 只读 —— */

@@ -305,8 +305,12 @@ static Uint16 SM_ModeArbitrate_100us(void)
     /* 外环真正在用的电压基准(含均流补偿 voltAdj)。单机就等价于 RampTarget.v,
      * 多机时用它才不会和均流打架 */
     const float  f32Vref     = g_CtrlBusRef_V;
-    /* 两路母线电流加起来就是总电流;按系统约定放电为正、充电为负 */
-    const float  iAct        = stADC.BusCurr1.f32IsrResult + stADC.BusCurr2.f32IsrResult;
+    /* 端口电流：并=两桥和，串=平均；放电为正、充电为负 */
+    float        iAct        = stADC.BusCurr1.f32IsrResult + stADC.BusCurr2.f32IsrResult;
+    if (stRelay.mode == (Uint16)RELAY_MODE_SERIES)
+    {
+        iAct *= 0.5f;
+    }
     float        iRef;                                    /* 电流给定, 下面从 Bus.f32Ref 取 */
 
     /* ===== ① 电压这一路: 看母线偏离真基准多少 ===== */
@@ -534,8 +538,9 @@ void SM_Standby_100us(void)
  *       后面谁误清一下 AQCSFRC 就又发波了;OST 是 TZ 单向锁存,
  *       只有起机提交点显式 TZCLR 才解开,软件漏写也不会出波。
  *       快照只在非零时写,所以存下来的是"最后一次非零故障",不会被后面的 0 盖掉。
- *       主动关机(shutdown=0)时要复位两个过程性故障:继电器超时、软起超时 ——
- *       停机本身就算复位完成,下次起机别被上一次的历史卡住(硬故障没这么松)。
+ *       主动关机(shutdown=0)时只清软起超时 —— 停机本身就算复位完成,
+ *       下次起机别被上一次的历史卡住。继电器 hard / 建压超时走 alm,
+ *       只认 clearfaultcmd,关机不清。
  *----------------------------------------------------------------------------*/
 static void UpdateShutdownFlag(void)
 {
@@ -570,10 +575,8 @@ static void UpdateShutdownFlag(void)
         SM_ForceInit(__disable_interrupts());             /* ④ 回 INIT, 这一拍就关断功率 IO */
     }
 
-    if (SysCmd.bit.shutdown == 0U)                        /* ⑥ 主动关机: 两个过程性故障一起复位 */
+    if (SysCmd.bit.shutdown == 0U)                        /* ⑥ 主动关机: 只清软起超时 */
     {
-        Fault_ClearRelay();                               /* 继电器超时/自检故障, 可以复位 */
-        Relay_ClearErr();                                 /* 继电器细分诊断码一起清 0 */
         Fault_ClearSoftTo();                              /* 软起超时, 可以复位 */
     }
 }
@@ -616,7 +619,7 @@ static void Handle_Init(void)
         SM_ClearModeDebounce();                           /*    换向票箱清成 0 */
         RunState.curLowSealing = 0U;                      /*    禁向位清成 0, 两个方向都放开 */
         RunState.softStartArmed = 1U;                     /*    软起超时监视开始计时 */
-        Relay_Start();                                    /*    5 路全断进 RELAY，锁存本趟模式后跑自检吸合 */
+        Relay_Start();                                    /*    5 路全断进 RELAY，进 RELAY 时锁存本趟模式并跑自检吸合 */
         SM_EnterState(SM_STATE_RELAY);                    /*    去 RELAY 跑继电器自检与吸合 */
     }
 }
@@ -821,14 +824,14 @@ void SM_Step_2ms(void)
         case SM_STATE_PRECHECK:     Handle_Precheck();   break;
         case SM_STATE_STANDBY:      break;                /*    STANDBY 在 100µs 任务里管 */
         case SM_STATE_RAMP_CLOSE:
-            /* 运行期不会继电器断路，不调 Relay_RunCheck2ms；函数实现仍保留 */
+            /* K_main 拒动由 Fault_Detect5ms 闭环压差判，这里只管斜坡 */
             if (FAULT_ANY() == 0U)
             {
                 Handle_RampClose();
             }
             break;
         case SM_STATE_RUN:
-            break;                                        /*    闭环在 ISR；运行期不查继电器拒动 */
+            break;                                        /*    闭环在 ISR；K_main 拒动在 5ms 故障里判 */
         default:
             SM_ForceInit(__disable_interrupts());         /*    状态值不对: 当拍回 INIT */
             break;

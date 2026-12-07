@@ -122,18 +122,37 @@ void AdcDabFilt1ms(void)
         }
     }
 
-    /* BatCurr：1/Vbat 用 10ms Vbat；电流/母线用刚推完的 1ms 滤波，避免跨 ISR 撕瞬时值 */
+    /* BatCurr：1/Vbat 用 10ms Vbat；端口电流并=和、串=平均，再 ×VM×1/Vbat */
     Dab_Ctrl_InvBatVoltUpdate();
-    stADC.BatCurr.f32IsrResult =
-        (stADC.BusCurr1.Filt.f32Filt1ms + stADC.BusCurr2.Filt.f32Filt1ms) *
-        stADC.VmBusVolt.Filt.f32Filt1ms * g_stDabIsrState.f32InvBatVolt;
+    {
+        float iPort = stADC.BusCurr1.Filt.f32Filt1ms + stADC.BusCurr2.Filt.f32Filt1ms;
+
+        if (stRelay.mode == (Uint16)RELAY_MODE_SERIES)
+        {
+            iPort *= 0.5f;
+        }
+        stADC.BatCurr.f32IsrResult =
+            iPort * stADC.VmBusVolt.Filt.f32Filt1ms * g_stDabIsrState.f32InvBatVolt;
+    }
     AdcLpf3Update(&stADC.BatCurr.Filt, stADC.BatCurr.f32IsrResult);
 
-    /* 功率粗估：本机继电器 VM 400ms 压 × (Ibus1+Ibus2) 400ms（避免外侧 PCS 电压断线漏保） */
-    iAbs = stADC.BusCurr1.Filt.f32Filt400ms + stADC.BusCurr2.Filt.f32Filt400ms;
-    if (iAbs < 0.0f)
+    /* 功率粗估：并 VM×|I1+I2|；串 VM×(|I1|+|I2|)/2（幅值平均，防极性反了冲掉） */
+    if (stRelay.mode == (Uint16)RELAY_MODE_SERIES)
     {
-        iAbs = -iAbs;
+        float i1 = stADC.BusCurr1.Filt.f32Filt400ms;
+        float i2 = stADC.BusCurr2.Filt.f32Filt400ms;
+
+        if (i1 < 0.0f) { i1 = -i1; }
+        if (i2 < 0.0f) { i2 = -i2; }
+        iAbs = 0.5f * (i1 + i2);
+    }
+    else
+    {
+        iAbs = stADC.BusCurr1.Filt.f32Filt400ms + stADC.BusCurr2.Filt.f32Filt400ms;
+        if (iAbs < 0.0f)
+        {
+            iAbs = -iAbs;
+        }
     }
     stADC.f32BusPowerFilt = stADC.VmBusVolt.Filt.f32Filt400ms * iAbs;
 }

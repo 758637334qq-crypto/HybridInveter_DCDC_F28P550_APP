@@ -22,10 +22,13 @@
 #define FAULT_VBUS_OV_THR()        ((stRelay.mode == (Uint16)RELAY_MODE_SERIES) ? FAULT_VBUS_OV_SER : FAULT_VBUS_OV_PAR)
 #define FAULT_VBUS_OV_REC_THR()    (FAULT_VBUS_OV_THR() - FAULT_VBUS_OV_HYST)
 #define FAULT_VBUS_UV              (350.0f)    /* 母线欠压触发：VM < 阈值 */
-#define FAULT_VBUS_SHORT           (50.0f)     /* 短路判据：母线电压跌落门限 */
+#define FAULT_VBUS_SHORT           (35.0f)     /* 短路判据：母线电压跌落门限 */
 #define FAULT_VBUS_SHORT_RAMP_MIN  (80.0f)     /* 斜坡电压给定超过此值才判母线短路 */
-#define FAULT_IBUS_OV              (30.0f)     /* 母线过流触发：|Ibus1+Ibus2| > 阈值 */
-#define FAULT_IBUS_OV_REC          (25.0f)     /* 母线过流恢复（迟滞 5A） */
+#define FAULT_IBUS_OV_PAR          (30.0f)     /* 并联过流：V 低电流大，比 |I1+I2| [A] */
+#define FAULT_IBUS_OV_SER          (15.0f)     /* 串联过流：V 高电流小，比两桥 |I| 平均 [A] */
+#define FAULT_IBUS_OV_HYST         (5.0f)      /* 母线过流恢复迟滞 [A] */
+#define FAULT_IBUS_OV_THR()        ((stRelay.mode == (Uint16)RELAY_MODE_SERIES) ? FAULT_IBUS_OV_SER : FAULT_IBUS_OV_PAR)
+#define FAULT_IBUS_OV_REC_THR()    (FAULT_IBUS_OV_THR() - FAULT_IBUS_OV_HYST)
 #define FAULT_POWER_OV             (8800.0f)   /* 母线功率过限触发（滤波功率，W）；控制侧限 8200W，留裕量 */
 #define FAULT_POWER_REC            (8000.0f)   /* 母线功率过限恢复（低于限功率，便于限流后清故障） */
 #define FAULT_I_SHORT_LO           (1.0f)      /* 短路动态阈值钳位下限：lim = |Iref|-2，见 Fault_Short */
@@ -58,7 +61,7 @@
 #define FAULT_N_IBUS_REC           (2000U)    /* 过流恢复 2000 拍 = 10s */
 #define FAULT_N_POWER              (20U)      /* 功率过限触发 20 拍 = 100ms */
 #define FAULT_N_POWER_REC          (2000U)    /* 功率过限恢复 2000 拍 = 10s */
-#define FAULT_N_SHORT              (40U)      /* 短路触发 40 拍 = 200ms */
+#define FAULT_N_SHORT              (40U)      /* 闭环短路触发 40 拍 = 200ms */
 #define FAULT_N_SHORT_REC          (1000U)    /* 短路恢复 1000 拍 = 5s（与下方 30s 锁定窗口设计一致） */
 #define FAULT_N_STUCK              (2000U)    /* 关断电流异常确认 2000 拍 = 10s（置位后不自动恢复） */
 #define FAULT_N_CMPSS_REC          (2000U)    /* CMPSS 单路恢复 2000 拍 = 10s */
@@ -86,6 +89,13 @@ typedef char RetryWinCheck_t[((FAULT_N_SHORT_LOCK_WIN <= 65535U) &&
 #define FAULT_N_BAT_UV_REC         (1000U)    /* 1000 拍，约 5s */
 #define FAULT_N_MODE_OV            (4U)       /* 模式电压保护触发 4 拍 = 20ms */
 #define FAULT_N_MODE_OV_REC        (400U)     /* 模式电压保护恢复 400 拍 = 2s */
+#define FAULT_V_PAR_VBAL           (10.0f)    /* 并联母线不平衡压差门槛（固定 10 V） [V] */
+#define FAULT_N_PAR_VBAL           (4U)       /* 并联母线不平衡触发 4 拍 = 20ms */
+#define FAULT_N_PAR_VBAL_REC       (4U)       /* 并联母线不平衡恢复 4 拍 = 20ms（max<140 或压差≤10 才清） */
+/* 闭环查 K_main 拒动：|VPBUS − VMBUS|≥30 V 连续 50 ms；只在 RAMP_CLOSE/RUN 判。
+ * 命中后置 alm.relay + stRelay.err=9，仅 clearfaultcmd 清。 */
+#define FAULT_V_MAIN_OPEN          (30.0f)    /* |VPBUS − VMBUS| 超此值才够得上拒动 [V] */
+#define FAULT_N_MAIN_OPEN          (10U)      /* 10 拍 × 5ms = 50ms */
 
 /* ---- 快保护拍数（Fault_FastProtect 在 ISR 中调用，1 拍 = ISR 周期；
  *      FAST_REC_N 例外：用于 5ms 恢复任务）---- */
@@ -109,7 +119,7 @@ typedef enum
     FAULT_BIT_VBUS_OV,           /* bit1  母线过压（慢保护） */
     FAULT_BIT_IBUS_OV,           /* bit2  母线过流（慢保护） */
     FAULT_BIT_VBUS_UN,           /* bit3  母线欠压 */
-    FAULT_BIT_RELAY,             /* bit4  继电器异常（外部模块上报） */
+    FAULT_BIT_RSVD4,             /* bit4  保留（原继电器异常已迁到 alm ALM_BIT_RELAY_HARD） */
     FAULT_BIT_SCI,               /* bit5  SCI 通讯超时 */
     FAULT_BIT_SHORT,             /* bit6  母线短路（动态阈值 + 电压跌落） */
     FAULT_BIT_CMPSS_VBUS_OVP,    /* bit7  CMPSS 硬件跳闸：母线过压 */
@@ -117,7 +127,8 @@ typedef enum
     FAULT_BIT_CMPSS_IDD2_OCP,    /* bit9  CMPSS 硬件跳闸：通道 1 过流（正/负向共用） */
     FAULT_BIT_SOFT_TO,           /* bit10 软起超时（本态连续 50s 未收敛；对齐 Anker uPre_Tim_ov） */
     FAULT_BIT_BAT_UV,            /* bit11 电池欠压 */
-    FAULT_BIT_MODE_OV            /* bit12 模式电压保护（按串/并门槛判内部余电或并联外部超限） */
+    FAULT_BIT_MODE_OV,           /* bit12 模式电压保护（按串/并门槛判内部余电或并联外部超限） */
+    FAULT_BIT_PAR_VBAL           /* bit13 并联母线不平衡：INIT 或 RELAY.STATIC_CHK 且 max>140 且 |差|>10；max<140 或 |差|≤10 自清 */
 } FaultBit_e;
 
 typedef enum
@@ -134,7 +145,9 @@ typedef enum
     ALM_BIT_LOCK = 0,            /* bit0  重复短路锁定：30s 窗口 3 次短路保护 */
     ALM_BIT_HARDALM,             /* bit1  CMPSS 重复过流锁定：5min 窗口 5 次 */
     ALM_BIT_OFF_CURR,            /* bit2  关断电流异常：停机请求后仍有电流（不自动恢复） */
-    ALM_BIT_CMPSS_REC_FAIL       /* bit3  满 10s 后 CMPSS 恢复复核未通过，锁存停机 */
+    ALM_BIT_CMPSS_REC_FAIL,      /* bit3  满 10s 后 CMPSS 恢复复核未通过，锁存停机 */
+    ALM_BIT_RELAY_HARD,          /* bit4  继电器硬件故障：粘连/拒动（仅主动 clearfaultcmd 清） */
+    ALM_BIT_PROBE_TO             /* bit5  开环建压超时：B12 窗内未建满（虚接/驱动/源；仅 clearfaultcmd 清） */
 } FaultAlmBit_e;
 
 #define FAULT_MASK(bit)            ((Uint32)1UL << (bit))
@@ -149,6 +162,8 @@ typedef enum
 #define ALM_MASK_HARDALM           FAULT_MASK16(ALM_BIT_HARDALM)
 #define ALM_MASK_OFF_CURR          FAULT_MASK16(ALM_BIT_OFF_CURR)
 #define ALM_MASK_CMPSS_REC_FAIL    FAULT_MASK16(ALM_BIT_CMPSS_REC_FAIL)
+#define ALM_MASK_RELAY_HARD        FAULT_MASK16(ALM_BIT_RELAY_HARD)
+#define ALM_MASK_PROBE_TO          FAULT_MASK16(ALM_BIT_PROBE_TO)
 
 #define CMPSS_OCP_MASK             (FAULT_MASK(FAULT_BIT_CMPSS_IDD1_OCP) | \
                                     FAULT_MASK(FAULT_BIT_CMPSS_IDD2_OCP))
@@ -175,10 +190,12 @@ extern volatile FaultData_t stFault;
 
 void Fault_Init(void);
 void Fault_Detect5ms(void);
-void Fault_SetRelay(void);
-void Fault_ClearRelay(void);
-void Fault_SetSoftTo(void);
+void Fault_SetShort(void);       /* 置 FAULT_BIT_SHORT（slow） */
+void Fault_SetSoftTo(void);      /* 置 FAULT_BIT_SOFT_TO（slow） */
 void Fault_ClearSoftTo(void);
+void Alarm_SetRelay(void);       /* 置 ALM_BIT_RELAY_HARD */
+void Alarm_ClearRelay(void);
+void Alarm_SetProbeTo(void);     /* 置 ALM_BIT_PROBE_TO */
 Uint16 Fault_PreStartHwOk(void);
 void Fault_FastProtect(float f32BusCurr0, float f32BusCurr1, float f32Vbus);
 

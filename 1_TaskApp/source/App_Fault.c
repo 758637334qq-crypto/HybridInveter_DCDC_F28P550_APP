@@ -32,9 +32,11 @@ typedef struct
         Uint16 powerOv;
         Uint16 vbusUn;
         Uint16 modeOv;
+        Uint16 parVbal;
         Uint16 busShort;
         Uint16 sci;
         Uint16 offCurrHit;
+        Uint16 mainOpenHit;
         Uint16 fastOvHit;
         Uint16 fastI1Hit;
         Uint16 fastI2Hit;
@@ -122,6 +124,7 @@ static inline Uint16 Fault_Confirm(volatile Uint16 *pu16Cnt, Uint16 u16Hit, Uint
 #pragma CODE_SECTION(Fault_ImbHit, ".TI.ramfunc");
 static inline Uint16 Fault_ImbHit(float i0, float i1)
 {
+    /* 只在并联用：总电流 |i0+i1|，差 |i0-i1|；两路该均流，差太大才报 */
     float f32Sum  = Fault_Abs(i0 + i1);
     float f32Diff = Fault_Abs(i0 - i1);
     float f32Lim  = FAULT_CH_IMB_RATIO * f32Sum;
@@ -174,8 +177,10 @@ void Fault_FastProtect(float f32BusCurr0, float f32BusCurr1,float f32Vbus)
         stFault.fast |= FAST_MASK_I2_OV;
         stFaultCnt.run.fastRec[FAST_BIT_I2_OV] = 0U;
     }
+    /* 电流不平衡只在并联判：两桥该均流；串联同一股线，本来就没有分流差 */
     if (Fault_Confirm(&stFaultCnt.run.fastImbHit,
-                      Fault_ImbHit(f32BusCurr0, f32BusCurr1),
+                      (Uint16)((stRelay.mode == (Uint16)RELAY_MODE_PARALLEL) &&
+                               (Fault_ImbHit(f32BusCurr0, f32BusCurr1) != 0U)),
                       FAULT_FAST_IMB_N) != 0U)
     {
         stFault.fast |= FAST_MASK_IBALANCE;
@@ -335,8 +340,15 @@ static Uint16 Fault_RecCntTick(volatile Uint16 *pu16Cnt, Uint16 u16BitSet,
  */
 static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16 u16OpenTest)
 {
-    float  f32Iabs     = Fault_Abs(f32I0 + f32I1);
-    float  f32Islow    = Fault_Abs(stADC.BusCurr1.Filt.f32Filt100ms +
+    /* 端口电流幅值：并 |I0+I1|；串 (|I0|+|I1|)/2。过流/短路/关断残流共用。
+     * Bus.f32Ref 就是最终母线电流，不分模式；短路门槛 |Ref|−2 与 f32Ibus 同口径。 */
+    float  f32Ibus     = (stRelay.mode == (Uint16)RELAY_MODE_SERIES)
+                       ? (0.5f * (Fault_Abs(f32I0) + Fault_Abs(f32I1)))
+                       : Fault_Abs(f32I0 + f32I1);
+    float  f32Islow    = (stRelay.mode == (Uint16)RELAY_MODE_SERIES)
+                       ? (0.5f * (Fault_Abs(stADC.BusCurr1.Filt.f32Filt100ms) +
+                                  Fault_Abs(stADC.BusCurr2.Filt.f32Filt100ms)))
+                       : Fault_Abs(stADC.BusCurr1.Filt.f32Filt100ms +
                                    stADC.BusCurr2.Filt.f32Filt100ms);
     float  f32Lim      = __fmin(__fmax(Fault_Abs(Bus.f32Ref) - 2.0f, FAULT_I_SHORT_LO),
                                 FAULT_I_SHORT_HI);
@@ -351,9 +363,10 @@ static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16
     Uint16 u16ModeRec  = (Uint16)((f32Vmode <= FAULT_VBUS_OV_REC_THR()) &&
                                   ((stRelay.mode != (Uint16)RELAY_MODE_PARALLEL) ||
                                    (f32Vpbus <= (FAULT_VBUS_OV_PAR - FAULT_VBUS_OV_HYST))));
+    /* 闭环短路：斜坡超过 80 V、端口电流够且 VM 低于 35 V 才计数。B4 预充不单凭电压报短路。 */
     Uint16 u16ShortHit = (Uint16)((SM_IsClosedLoopActive() != 0U) &&
                                   (Ramp.v > FAULT_VBUS_SHORT_RAMP_MIN) &&
-                                  (f32Iabs >= f32Lim) && (f32Vbus < FAULT_VBUS_SHORT));
+                                  (f32Ibus >= f32Lim) && (f32Vbus < FAULT_VBUS_SHORT));
     Uint16 u16OtherFault;
     Uint32 u32IdleMs   = UartProto_CmdIdleMs();
     Uint16 u16SciHit   = (Uint16)((u16OpenTest == 0U) &&
@@ -377,10 +390,36 @@ static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16
                 u16ModeHit, FAULT_N_MODE_OV,
                 u16ModeRec, FAULT_N_MODE_OV_REC);
 
-    /* ② 母线过流 */
+    /* 并联母线不平衡：只在 INIT 与 RELAY 的 STATIC_CHK（400 ms 全断静置）置位；
+     * 进 B_DRV_WAIT/B12/B3 后不再置，交给 B12 超时 / B3 拒动；开环测试不判。
+     * 置位：并联 + max(V1,V2)>140 + |V1-V2|>10。
+     * 清除：已有故障 &（max<140 或 |差|≤10），不限状态。 */
+    {
+        float  f32Vhi          = __fmax(f32Vbus1, f32Vbus2);
+        float  f32Vdiff        = Fault_Abs(f32Vbus1 - f32Vbus2);
+        Uint16 u16InWin        = (Uint16)((RunState.state == SM_STATE_INIT) ||
+                                          ((RunState.state == SM_STATE_RELAY) &&
+                                           (stRelay.step == (Uint16)RLY_STEP_STATIC_CHK)));
+        Uint16 u16ParVbalHit   = (Uint16)(
+            (u16OpenTest == 0U) &&
+            (stRelay.mode == (Uint16)RELAY_MODE_PARALLEL) &&
+            (u16InWin != 0U) &&
+            (f32Vhi > RELAY_V_B1_TARGET) &&
+            (f32Vdiff > FAULT_V_PAR_VBAL));
+        Uint16 u16ParVbalRec   = (Uint16)(
+            ((stFault.slow & FAULT_MASK(FAULT_BIT_PAR_VBAL)) != 0UL) &&
+            ((f32Vhi < RELAY_V_B1_TARGET) ||
+             (f32Vdiff <= FAULT_V_PAR_VBAL)));
+
+        Fault_Level(&stFaultCnt.run.parVbal, FAULT_BIT_PAR_VBAL,
+                    u16ParVbalHit, FAULT_N_PAR_VBAL,
+                    u16ParVbalRec, FAULT_N_PAR_VBAL_REC);
+    }
+
+    /* ② 母线过流（并 30 A / 串 15 A） */
     Fault_Level(&stFaultCnt.run.ibusOv, FAULT_BIT_IBUS_OV,
-                (Uint16)(f32Iabs > FAULT_IBUS_OV), FAULT_N_IBUS_OV,
-                (Uint16)(f32Iabs <= FAULT_IBUS_OV_REC), FAULT_N_IBUS_REC);
+                (Uint16)(f32Ibus > FAULT_IBUS_OV_THR()), FAULT_N_IBUS_OV,
+                (Uint16)(f32Ibus <= FAULT_IBUS_OV_REC_THR()), FAULT_N_IBUS_REC);
 
     /* ③ 功率过限 */
     Fault_Level(&stFaultCnt.run.powerOv, FAULT_BIT_POWER_OV,
@@ -400,7 +439,7 @@ static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16
                 (Uint16)(u16OtherFault == 0U),
                 FAULT_N_VBUS_UV_REC);
 
-    /* ⑤ 闭环运行且斜坡电压给定超过 80V（FAULT_VBUS_SHORT_RAMP_MIN）后才判母线短路，防刚起机误报。 */
+    /* ⑤ 母线短路：闭环段走 Level；开环/B3 塌压由 Relay_AbortOnBusShort 置同一位 */
     Fault_Level(&stFaultCnt.run.busShort, FAULT_BIT_SHORT,
                 u16ShortHit, FAULT_N_SHORT,
                 (Uint16)(u16ShortHit == 0U), FAULT_N_SHORT_REC);
@@ -413,6 +452,18 @@ static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16
                       FAULT_N_STUCK) != 0U)
     {
         stFault.alm |= ALM_MASK_OFF_CURR;
+    }
+
+    /* ⑥b K_main 拒动：闭环 + |VPBUS−VMBUS|≥30 V 连续 50 ms。
+     * 跟继电器起机流程解耦——预充断了就断，拒动交给这里判。 */
+    if (Fault_Confirm(&stFaultCnt.run.mainOpenHit,
+                      (Uint16)((u16OpenTest == 0U) &&
+                               (SM_IsClosedLoopActive() != 0U) &&
+                               (Fault_Abs(f32Vpbus - f32Vbus) >= FAULT_V_MAIN_OPEN)),
+                      FAULT_N_MAIN_OPEN) != 0U)
+    {
+        stRelay.err = (Uint16)RELAY_ERR_MAIN_OPEN;
+        Alarm_SetRelay();
     }
 
     /* ⑦ SCI 通讯超时 */
@@ -532,7 +583,8 @@ static void Fault_ClearAll(void)
  * @param u16OpenTest 是不是开路测试模式（0/1）；传 0 直接返回，什么都不做。
  * @return 无。
  * @note  保留的是“真会炸”的：母线过压/过流、功率过限、CMPSS、短路、锁定；
- *        屏蔽的是测试时本来就不成立的：母线欠压、电池欠压、继电器、通讯、软起超时。
+ *        屏蔽的是测试时本来就不成立的：母线欠压、电池欠压、并联母线不平衡、
+ *        通讯、软起超时。继电器硬件故障改走 alm，这里不碰。
  */
 static void Fault_OpenTestGate5ms(Uint16 u16OpenTest)
 {
@@ -543,13 +595,14 @@ static void Fault_OpenTestGate5ms(Uint16 u16OpenTest)
 
     stFault.slow &= ~(FAULT_MASK(FAULT_BIT_VBUS_UN) |
                       FAULT_MASK(FAULT_BIT_BAT_UV) |
-                      FAULT_MASK(FAULT_BIT_RELAY) |
+                      FAULT_MASK(FAULT_BIT_PAR_VBAL) |
                       FAULT_MASK(FAULT_BIT_SCI) |
                       FAULT_MASK(FAULT_BIT_SOFT_TO));
     stFault.alm &= (Uint16)(~ALM_MASK_OFF_CURR);
 
     stFaultCnt.run.vbusUn     = 0U;
     stFaultCnt.run.batUv      = 0U;
+    stFaultCnt.run.parVbal    = 0U;
     stFaultCnt.run.sci        = 0U;
     stFaultCnt.run.offCurrHit = 0U;
 }
@@ -573,6 +626,9 @@ static void Fault_ClearCmd5ms(void)
 
     CfgParam.SysCmd.bit.clearfaultcmd = 0U;
     Fault_ClearAll();
+    /* 继电器硬件故障需要人工确认；但只要 clearfaultcmd 被主动下发，
+       上位机就要能看到清掉后的细分诊断码。 */
+    Relay_ClearErr();
 }
 
 /**
@@ -646,26 +702,45 @@ void Fault_Init(void)
 }
 
 /**
- * @brief 置继电器异常位（slow.relay）。
- * @note  什么时候调：外部模块上报继电器异常时；本函数不判断条件，谁调谁负责。
- * @param 无。
- * @return 无。
- * @note  要解除用 Fault_ClearRelay()，别在别处直接改 stFault.slow。
+ * @brief 置母线短路位（slow.short）。
+ * @note  什么时候调：继电器起机窗抓到拓扑/桥臂短路时。开路测试不置。
  */
-void Fault_SetRelay(void)
+void Fault_SetShort(void)
 {
-    stFault.slow |= FAULT_MASK(FAULT_BIT_RELAY);
+    if (!FAULT_OPEN_TEST())
+    {
+        stFault.slow |= FAULT_MASK(FAULT_BIT_SHORT);
+    }
 }
 
 /**
- * @brief 清继电器异常位（slow.relay）。
- * @note  什么时候调：继电器自检恢复正常时，和 Fault_SetRelay() 成对用。
- * @param 无。
- * @return 无。
+ * @brief 置继电器硬件故障告警位（alm.relay）。
+ * @note  起机粘连/拒动/预充超时，以及闭环压差判出的 K_main 拒动；
+ *        仅 clearfaultcmd / Alarm_ClearRelay 清。
  */
-void Fault_ClearRelay(void)
+void Alarm_SetRelay(void)
 {
-    stFault.slow &= ~FAULT_MASK(FAULT_BIT_RELAY);
+    stFault.alm |= ALM_MASK_RELAY_HARD;
+}
+
+/**
+ * @brief 清继电器硬件故障告警位（alm.relay）。
+ */
+void Alarm_ClearRelay(void)
+{
+    stFault.alm &= (Uint16)(~ALM_MASK_RELAY_HARD);
+}
+
+/**
+ * @brief 置开环建压超时告警位（alm.probe_to）。
+ * @note  B12 未建满；细分看 stRelay.err（10/11）。仅 clearfaultcmd 清。开路测试不置。
+ */
+void Alarm_SetProbeTo(void)
+{
+    if (!FAULT_OPEN_TEST())
+    {
+        stFault.alm |= ALM_MASK_PROBE_TO;
+    }
 }
 
 /**

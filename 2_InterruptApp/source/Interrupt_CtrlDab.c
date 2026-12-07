@@ -1165,8 +1165,8 @@ static inline void Dab_Ctrl_fun(Uint16 u16IsCharge)
         goto seal;
     }
 
-    /* ①b RELAY B12 双桥同步开环试探：1ms 软爬 probeDuty（<=40.0%），不走放电映射；
-     *    中断内只做逐拍 > 2 A 封波（置 1 位锁存标志交 1ms 统计短路）与到目标压自封。 */
+    /* ①b RELAY B12 双桥同步开环试探：1ms 软爬 probeDuty，上限 = max(两桥目标)/(n×Vbat)+0.05，
+     *    不走放电映射；中断内只做逐拍 > 2 A 封波（置 1 位锁存交 1ms 统计短路）与到目标压自封。 */
     if ((u16State == (Uint16)SM_STATE_RELAY) && (stRelay.probeEn != 0U))
     {
         float f32P1 = stRelay.probeDuty;
