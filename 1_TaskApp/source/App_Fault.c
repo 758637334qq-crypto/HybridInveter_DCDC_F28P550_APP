@@ -31,6 +31,7 @@ typedef struct
         Uint16 ibusOv;
         Uint16 powerOv;
         Uint16 vbusUn;
+        Uint16 modeOv;
         Uint16 busShort;
         Uint16 sci;
         Uint16 offCurrHit;
@@ -153,7 +154,7 @@ void Fault_FastProtect(float f32BusCurr0, float f32BusCurr1,float f32Vbus)
 {
 
     if (Fault_Confirm(&stFaultCnt.run.fastOvHit,
-                      (Uint16)(f32Vbus > FAULT_FAST_OV),
+                      (Uint16)(f32Vbus > FAULT_FAST_OV_THR()),
                       FAULT_FAST_OV_N) != 0U)
     {
         stFault.fast |= FAST_MASK_VOUT_OV;
@@ -319,8 +320,8 @@ static Uint16 Fault_RecCntTick(volatile Uint16 *pu16Cnt, Uint16 u16BitSet,
  * ========================================================================== */
 
 /**
- * @brief 5ms 慢保护：用 10ms/100ms 滤波值判 7 类故障
- *        （电池欠压、母线过压/过流/欠压、功率、短路、通讯、关断残留电流）。
+ * @brief 5ms 慢保护：用 10ms/100ms 滤波值判故障
+ *        （电池欠压、母线过压、模式电压、过流/欠压、功率、短路、通讯、关断残留电流）。
  * @note  什么时候调：只由 Fault_Detect5ms() 调，内部顺序不能换。
  * @param f32Vbus 输出母线电压，单位 V，传 10ms 滤波值。
  * @param f32I0 通道 0 母线电流，单位 A，传 10ms 滤波值。
@@ -339,6 +340,17 @@ static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16
                                    stADC.BusCurr2.Filt.f32Filt100ms);
     float  f32Lim      = __fmin(__fmax(Fault_Abs(Bus.f32Ref) - 2.0f, FAULT_I_SHORT_LO),
                                 FAULT_I_SHORT_HI);
+    float  f32Vbus1    = stADC.BusVolt1.Filt.f32Filt10ms;
+    float  f32Vbus2    = stADC.BusVolt2.Filt.f32Filt10ms;
+    float  f32Vpbus    = stADC.PcsBusVolt.Filt.f32Filt10ms;
+    float  f32Vmode    = (stRelay.mode == (Uint16)RELAY_MODE_SERIES)
+                       ? (f32Vbus1 + f32Vbus2) : __fmax(f32Vbus1, f32Vbus2);
+    Uint16 u16ModeHit  = (Uint16)((f32Vmode > FAULT_VBUS_OV_THR()) ||
+                                  ((stRelay.mode == (Uint16)RELAY_MODE_PARALLEL) &&
+                                   (f32Vpbus > FAULT_VBUS_OV_PAR)));
+    Uint16 u16ModeRec  = (Uint16)((f32Vmode <= FAULT_VBUS_OV_REC_THR()) &&
+                                  ((stRelay.mode != (Uint16)RELAY_MODE_PARALLEL) ||
+                                   (f32Vpbus <= (FAULT_VBUS_OV_PAR - FAULT_VBUS_OV_HYST))));
     Uint16 u16ShortHit = (Uint16)((SM_IsClosedLoopActive() != 0U) &&
                                   (Ramp.v > FAULT_VBUS_SHORT_RAMP_MIN) &&
                                   (f32Iabs >= f32Lim) && (f32Vbus < FAULT_VBUS_SHORT));
@@ -355,10 +367,15 @@ static void Fault_SlowProtect5ms(float f32Vbus, float f32I0, float f32I1, Uint16
                 (Uint16)(stADC.BatVolt.Filt.f32Filt100ms > FAULT_BAT_UV_REC_V),
                 FAULT_N_BAT_UV_REC);
 
-    /* ① 母线过压 */
+    /* ① 母线过压（并 500 V / 串 850 V，迟滞 40 V） */
     Fault_Level(&stFaultCnt.run.vbusOv, FAULT_BIT_VBUS_OV,
-                (Uint16)(f32Vbus > FAULT_VBUS_OV), FAULT_N_VBUS_OV,
-                (Uint16)(f32Vbus <= FAULT_VBUS_OV_REC), FAULT_N_VBUS_OV_REC);
+                (Uint16)(f32Vbus > FAULT_VBUS_OV_THR()), FAULT_N_VBUS_OV,
+                (Uint16)(f32Vbus <= FAULT_VBUS_OV_REC_THR()), FAULT_N_VBUS_OV_REC);
+
+    /* 模式电压保护：串看 V1+V2，并看 max(V1,V2) 与 VPBUS；跟 stRelay.mode，不耦合继电器流程 */
+    Fault_Level(&stFaultCnt.run.modeOv, FAULT_BIT_MODE_OV,
+                u16ModeHit, FAULT_N_MODE_OV,
+                u16ModeRec, FAULT_N_MODE_OV_REC);
 
     /* ② 母线过流 */
     Fault_Level(&stFaultCnt.run.ibusOv, FAULT_BIT_IBUS_OV,
@@ -481,7 +498,7 @@ static void Fault_CmpssSrc5ms(float f32Vbus, float f32I0, float f32I1)
     (void)Fault_CmpssApplySrc(DabCmpss_ReadTripSrc());
 
     Fault_CmpssRecTick(FAULT_MASK(FAULT_BIT_CMPSS_VBUS_OVP),
-                       (Uint16)(f32Vbus < FAULT_CMPSS_V_REC),
+                       (Uint16)(f32Vbus < FAULT_CMPSS_V_REC_THR()),
                        &stFaultCnt.run.cmpssVRec,
                        DAB_CMPSS_SRC_VBUS_OVP);
     Fault_CmpssRecTick(FAULT_MASK(FAULT_BIT_CMPSS_IDD1_OCP),
@@ -590,7 +607,7 @@ Uint16 Fault_PreStartHwOk(void)
 static void Fault_FastRecover5ms(float f32Vbus, float f32I0, float f32I1)
 {
     Uint16 u16OkMask = (Uint16)(
-        ((f32Vbus <= FAULT_FAST_OV_REC)        ? FAST_MASK_VOUT_OV  : 0U) |
+        ((f32Vbus <= FAULT_FAST_OV_REC_THR())  ? FAST_MASK_VOUT_OV  : 0U) |
         ((Fault_Abs(f32I0) <= FAULT_CH_OC_REC) ? FAST_MASK_I1_OV    : 0U) |
         ((Fault_Abs(f32I1) <= FAULT_CH_OC_REC) ? FAST_MASK_I2_OV    : 0U) |
         ((Fault_ImbHit(f32I0, f32I1) == 0U)    ? FAST_MASK_IBALANCE : 0U));

@@ -150,12 +150,12 @@ static void Board_CfgOutLow(uint32_t pinCfg, uint16_t gpio)
 static void Board_InitDigitalOut(void)
 {
     EALLOW;
-    Board_CfgOutLow(GPIO_55_GPIO55, BOARD_GPIO_RELAY_BUS1P);
-    Board_CfgOutLow(GPIO_60_GPIO60, BOARD_GPIO_RELAY_BUS1N);
-    Board_CfgOutLow(GPIO_33_GPIO33, BOARD_GPIO_RELAY_BUS2P);
-    Board_CfgOutLow(GPIO_11_GPIO11, BOARD_GPIO_RELAY_BUS2N);
+    Board_CfgOutLow(GPIO_26_GPIO26, K_pre_gpio26);
+    Board_CfgOutLow(GPIO_55_GPIO55, K_main_gpio55);
+    Board_CfgOutLow(GPIO_11_GPIO11, K_ser_gpio11);
+    Board_CfgOutLow(GPIO_33_GPIO33, K_parP_gpio33);
+    Board_CfgOutLow(GPIO_60_GPIO60, K_parN_gpio60);
     Board_CfgOutLow(GPIO_25_GPIO25, BOARD_GPIO_DRV_EN);
-    Board_CfgOutLow(GPIO_26_GPIO26, BOARD_GPIO_SOFT_RLY);
     Board_CfgOutLow(GPIO_27_GPIO27, BOARD_GPIO_HEAT_PWM);
     Board_CfgOutLow(GPIO_56_GPIO56, BOARD_GPIO_HEAT_EN);
     Board_CfgOutLow(GPIO_52_GPIO52, BOARD_GPIO_I2C_WP);
@@ -243,14 +243,14 @@ static void Board_InitAnalogGpio(void)
  */
 static void Board_CfgAnalogPinsDigital(void)
 {
-    GPIO_setAnalogMode(11U, GPIO_ANALOG_DISABLED);  /* RELAY_BUS2N */
+    GPIO_setAnalogMode(11U, GPIO_ANALOG_DISABLED);  /* K_ser_gpio11：串联继电器 */
     GPIO_setAnalogMode(12U, GPIO_ANALOG_DISABLED);  /* EPWM7_A：桥2 BUS 左臂 */
     GPIO_setAnalogMode(13U, GPIO_ANALOG_DISABLED);  /* EPWM7_B：桥2 BUS 左臂 */
     GPIO_setAnalogMode(16U, GPIO_ANALOG_DISABLED);  /* EPWM9_A：桥2 BUS 右臂 */
     GPIO_setAnalogMode(17U, GPIO_ANALOG_DISABLED);  /* EPWM9_B：桥2 BUS 右臂 */
     GPIO_setAnalogMode(20U, GPIO_ANALOG_DISABLED);  /* EPWM12_A：桥1 BUS 右臂 */
     GPIO_setAnalogMode(21U, GPIO_ANALOG_DISABLED);  /* EPWM12_B：桥1 BUS 右臂 */
-    GPIO_setAnalogMode(33U, GPIO_ANALOG_DISABLED);  /* RELAY_BUS2P */
+    GPIO_setAnalogMode(33U, GPIO_ANALOG_DISABLED);  /* K_parP_gpio33：并联正继电器 */
     GPIO_setAnalogMode(41U, GPIO_ANALOG_DISABLED);  /* EPWM2_A：桥2 BAT 左臂（防软跳残留模拟位） */
 }
 

@@ -22,6 +22,9 @@ void Task1ms(void)
     /* 慢通道换算 + 四档滤波；内部已调 Dab_Ctrl_InvBatVoltUpdate 并算 BatCurr */
     AdcDabFilt1ms();
 
+    /* RELAY 无电 B1/B2：试探油门每 1ms +0.5%（ISR 只做电流保护并发这个占空比） */
+    Relay_ProbeDuty1ms();
+
     /* V/±Ilim 缓起 + 均流下垂：仅闭环充放电态爬坡；均流每拍更新并发布 ISR 电压给定 */
     if (SM_IsClosedLoopActive() != 0U)
     {

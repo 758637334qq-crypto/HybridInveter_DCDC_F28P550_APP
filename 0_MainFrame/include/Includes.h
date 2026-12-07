@@ -60,6 +60,7 @@ typedef double        float64;
 #include "App_DataCalc.h"
 #include "App_Fault.h"
 #include "App_Gpio.h"
+#include "App_Relay.h"
 #include "App_HeatFilm.h"
 #include "App_StateMachine.h"
 #include "App_UartProto.h"

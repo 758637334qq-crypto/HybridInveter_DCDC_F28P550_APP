@@ -1158,10 +1158,56 @@ static inline void Dab_Ctrl_fun(Uint16 u16IsCharge)
     float  f32D0;
     float  f32D1;
 
-    /* ① 故障 / 升级中 / 非闭环态 → 强制低，直接返回 */
+    /* ① 故障 / 升级中 → 强制低，直接返回 */
     if (FAULT_ANY() || CfgParam.SysCmd.bit.faultcmd ||
-        (stBootProto.u16FlashUpdateFlag != 0U) ||
-        ((u16State != (Uint16)SM_STATE_RAMP_CLOSE) && (u16State != (Uint16)SM_STATE_RUN)))
+        (stBootProto.u16FlashUpdateFlag != 0U))
+    {
+        goto seal;
+    }
+
+    /* ①b RELAY B12 双桥同步开环试探：1ms 软爬 probeDuty（<=40.0%），不走放电映射；
+     *    中断内只做逐拍 > 2 A 封波（置 1 位锁存标志交 1ms 统计短路）与到目标压自封。 */
+    if ((u16State == (Uint16)SM_STATE_RELAY) && (stRelay.probeEn != 0U))
+    {
+        float f32P1 = stRelay.probeDuty;
+        float f32P2 = stRelay.probeDuty;
+
+        if (fabsf(stADC.BusCurr1.f32IsrResult) > RELAY_PROBE_CURR_MAX_A)
+        {
+            stRelay.probeOcHit1 = 1U;
+            f32P1 = 0.0f;
+        }
+        else if (stADC.BusVolt1.f32IsrResult >= stRelay.probeTargetV1)
+        {
+            f32P1 = 0.0f;
+        }
+
+        if (fabsf(stADC.BusCurr2.f32IsrResult) > RELAY_PROBE_CURR_MAX_A)
+        {
+            stRelay.probeOcHit2 = 1U;
+            f32P2 = 0.0f;
+        }
+        else if (stADC.BusVolt2.f32IsrResult >= stRelay.probeTargetV2)
+        {
+            f32P2 = 0.0f;
+        }
+
+        /* 试探不走放电映射：高低压两侧都直接用 f32P1/f32P2，0.0f 自动封该桥 */
+        if (Dab_Pwm_DisUpdate(&DabEpwm1Regs, &DabEpwm2Regs, &DabEpwm3Regs, &DabEpwm4Regs,
+                              f32P1, f32P1, &g_stDabIsrState.stChgAqBr1) != 0U)
+        {
+            g_stDabIsrState.stChgAqBr1.bit.u16Phase = 1U;
+        }
+        if (Dab_Pwm_DisUpdate(&DabEpwm1bRegs, &DabEpwm2bRegs, &DabEpwm3bRegs, &DabEpwm4bRegs,
+                              f32P2, f32P2, &g_stDabIsrState.stChgAqBr2) != 0U)
+        {
+            g_stDabIsrState.stChgAqBr2.bit.u16Phase = 1U;
+        }
+        return;
+    }
+
+    /* 非闭环态 → 强制低，直接返回 */
+    if ((u16State != (Uint16)SM_STATE_RAMP_CLOSE) && (u16State != (Uint16)SM_STATE_RUN))
     {
         goto seal;
     }
@@ -1282,7 +1328,7 @@ static void DabScope_Sample(float f32I0, float f32I1)
 
     /* 未触发时检查过压、过流，否则只更新预触发环。 */
     if ((u16Triggered == 0U) &&
-        !((stADC.VmBusVolt.f32IsrResult > DAB_DISCHARGE_BUS_OVP_VOLT) ||
+        !((stADC.VmBusVolt.f32IsrResult > FAULT_FAST_OV_THR()) ||
           (fabsf(f32I0) > FAULT_CH_OC) || (fabsf(f32I1) > FAULT_CH_OC)))
     {
         save_idx = DataScope.uPreTriggerIdx;

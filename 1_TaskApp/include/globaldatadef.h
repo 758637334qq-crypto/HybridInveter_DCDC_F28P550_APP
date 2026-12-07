@@ -110,7 +110,8 @@ typedef struct
     Uint16 clearfaultcmd:1; /* 清除故障命令 */
     Uint16 openTest:1;      /* 开环发波工程测试模式 */
     Uint16 ReCharForce:2;   /* 强制充放：0=自适应，1=强放，2=强充 */
-    Uint16 rsvd:7;          /* 保留位 */
+    Uint16 runMode:1;       /* 运行模式：0=并联（单相），1=串联（三相）。串口 0x00 Byte7 bit5 */
+    Uint16 rsvd:6;          /* 保留位 */
 } SYS_CMD_BITS;
 
 typedef union

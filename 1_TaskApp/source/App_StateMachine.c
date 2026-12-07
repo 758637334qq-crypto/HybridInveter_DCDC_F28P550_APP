@@ -100,6 +100,7 @@ static void SM_ForceInit(uint16_t intm)
     if (leavingInit != 0U)
     {
         AppGpio_PowerSafeOff();
+        Relay_Reset();
     }
 }
 
@@ -191,7 +192,7 @@ void SM_SyncSysCmd(void)
     SysCmd.bit.shutdown  = (CfgParam.SysCmd.bit.onoffcmd || CfgParam.SysCmd.bit.openTest) ? 1U : 0U;
     /* shutdown 这一位的意思是"允许运行":onoffcmd 或 openTest 有一个为 1 就是 1。
      * 两个都是 0 时 shutdown=0,表示协议层要求关机。openTest=1 也算运行请求,
-     * 这样台架才能正常走 INIT→PRECHECK 起机(压差那一关在继电器检查里旁路掉)。 */
+     * 台架走 INIT→RELAY 时旁路自检；清 openTest 的下降沿在 UpdateShutdownFlag 强制回 INIT。 */
     /* standby 那条命令不搬:SysCmd 里不放 standby 位。运行侧只看 RunState.state,
      * 免得位域和状态两处说法打架。 */
 }
@@ -538,7 +539,18 @@ void SM_Standby_100us(void)
  *----------------------------------------------------------------------------*/
 static void UpdateShutdownFlag(void)
 {
+    /* openTest 下降沿：生产旁路合过主路且跳过自检，清旁路后必须回 INIT 拉安全态，
+     * 再由 Handle_Init 按正常流程重跑继电器；不能保持 onoffcmd=1 直接进闭环。 */
+    static Uint16 s_u16OpenTestLatch = 0U;
+
     SM_SyncSysCmd();                                      /* ① 先把命令刷成最新的, 后面全按新值判 */
+
+    if ((s_u16OpenTestLatch != 0U) && (SysCmd.bit.openTest == 0U) &&
+        (RunState.state != SM_STATE_INIT))
+    {
+        SM_ForceInit(__disable_interrupts());             /* 旁路退出: OstStop + PowerSafeOff + Relay_Reset */
+    }
+    s_u16OpenTestLatch = SysCmd.bit.openTest;
 
     if (SM_StopReq() != 0U)                               /* ② 四个理由有一个成立就停机 */
     {
@@ -560,7 +572,8 @@ static void UpdateShutdownFlag(void)
 
     if (SysCmd.bit.shutdown == 0U)                        /* ⑥ 主动关机: 两个过程性故障一起复位 */
     {
-        Fault_ClearRelay();                               /* 继电器超时, 可以复位 */
+        Fault_ClearRelay();                               /* 继电器超时/自检故障, 可以复位 */
+        Relay_ClearErr();                                 /* 继电器细分诊断码一起清 0 */
         Fault_ClearSoftTo();                              /* 软起超时, 可以复位 */
     }
 }
@@ -579,11 +592,10 @@ static void UpdateShutdownFlag(void)
  *       每拍三件: 清 CAN 指令、DAB_PWM_Stop 软兜底、PowerSafeOff 把功率 IO
  *       压到安全态。INIT 停多久,安全面就保持多久。
  *       起机门槛用 !SM_StopReq(),和停机裁决、STANDBY 出态是同一个判断。
- *       升级中必须在这里也拦住: 不拦的话同一拍还会因为开机请求吸继电器进 RELAY,
- *       下一拍又被拉回来,变成每 2ms 一次"关掉→再吸合"的抖动。
- *       软起继电器和主继电器同拍吸合,前提是软起支路已预充完成(VM 侧有电,
- *       靠外部上电时序保证)。要是硬件上 SOFT_RLY 串着预充电阻,同拍闭合会把电阻
- *       短路,那就得改成分拍吸合 —— 这条要对着原理图确认。
+ *       升级中必须在这里也拦住: 不拦的话同一拍还会因为开机请求进 RELAY,
+ *       下一拍又被拉回来,变成每 2ms 一次抖动。
+ *       本函数只负责把 5 路继电器压在全断状态并交给 Relay_Start(),
+ *       具体自检、预充、串并联分步吸合和合主继断预充全部在 App_Relay 里跑。
  *----------------------------------------------------------------------------*/
 static void Handle_Init(void)
 {
@@ -601,13 +613,11 @@ static void Handle_Init(void)
         Ctrl_Init();                                      /* ④ 控制模块冷复位, 斜坡和环路状态一起清 */
         CurShare_ResetComp();                             /*    均流补偿复位 */
 
-        RunState.relayStable = 0U;                        /*    RELAY 平稳计数清成 0 */
         SM_ClearModeDebounce();                           /*    换向票箱清成 0 */
         RunState.curLowSealing = 0U;                      /*    禁向位清成 0, 两个方向都放开 */
         RunState.softStartArmed = 1U;                     /*    软起超时监视开始计时 */
-        AppGpio_SoftRlySet(1U);
-        AppGpio_RelayBusSet(1U);                          /*    主继电器和软起继电器同拍吸合 */
-        SM_EnterState(SM_STATE_RELAY);                    /*    去 RELAY 等压差收敛 */
+        Relay_Start();                                    /*    5 路全断进 RELAY，静置后再定模式并跑自检吸合 */
+        SM_EnterState(SM_STATE_RELAY);                    /*    去 RELAY 跑继电器自检与吸合 */
     }
 }
 
@@ -687,49 +697,17 @@ static void Handle_Precheck(void)
 
 /*------------------------------------------------------------------------------
  * 函数：Handle_Relay
- * 说明：[状态 2] RELAY。等高低压两侧压差收敛,确认继电器是真吸合了。
+ * 说明：[状态 2] RELAY。交给 App_Relay 跑完静态自检、预充、串并联吸合和主继切入，
+ *       全部通过才进 GPIO；任何一步粘连/拒动/短路会当拍报错并回 INIT。
  * 参数：无
  * 返回：无(void)
- * 备注：每拍两条线一起跑 ——
- *       超时线: stateTick 数到 750 拍(1500ms)还没收敛,记继电器故障,当拍关断;
- *       收敛线: vDiff = |VM 100ms 滤波 − PCS 100ms 滤波|,两边同一口径,≥30V 当成没吸合或触点还在弹,
- *              relayStable 清 0 重数;连 250 拍(500ms)<30V 才算吸合好 → GPIO。
- *       两个计数器不能合并: stateTick 必须一直往上走,relayStable 允许反复清 0。
- *       合到一起的话,每次弹跳都会把超时线一起重置,继电器卡死就永远报不出故障。
- *       openTest 旁路: 台架没接高压源时两侧压差恒超限,开环测试时直接当成已闭合,
- *       跳过压差检查。只有工程测试会置这个标志,量产跑不到。
  *----------------------------------------------------------------------------*/
 static void Handle_Relay(void)
 {
-	float vDiff;
-
-    if (++RunState.stateTick >= SM_T_RELAY_TIMEOUT)       /* 超时线: 1500ms 还没收敛 */
+    if (Relay_Step2ms() != 0U)
     {
-        Fault_SetRelay();
-        SM_ForceInit(__disable_interrupts());
-        return;
+        SM_EnterState(SM_STATE_GPIO);
     }
-
-    /* 两边压差: VM 100ms 滤波对 PCS 100ms 滤波, 同一滤波档好比较。母线到底接没接通, 就看它 */
-    vDiff = fabsf(stADC.VmBusVolt.Filt.f32Filt100ms - stADC.PcsBusVolt.Filt.f32Filt100ms);
-    if (SysCmd.bit.openTest == 1U)
-    {
-        vDiff = 0.0f;                                     /* openTest: 压差检查旁路掉 */
-    }
-
-    if (vDiff >= SM_V_BUS_DIFF_MAX)                       /* 压差还大, 当没吸合或触点在弹 */
-    {
-        RunState.relayStable = 0U;                        /* 收敛计数清 0, 重数 */
-        return;
-    }
-
-    if (++RunState.relayStable < SM_T_RELAY_STABLE)       /* 收敛线: 还没连稳 500ms */
-    {
-        return;
-    }
-
-    RunState.relayStable = 0U;                            /* 清 0, 下一趟起机接着用 */
-    SM_EnterState(SM_STATE_GPIO);                         /* 吸合确认了, 去 GPIO 缓一下 */
 }
 
 /*------------------------------------------------------------------------------
@@ -836,8 +814,15 @@ void SM_Step_2ms(void)
         case SM_STATE_GPIO:         Handle_Gpio();       break;
         case SM_STATE_PRECHECK:     Handle_Precheck();   break;
         case SM_STATE_STANDBY:      break;                /*    STANDBY 在 100µs 任务里管 */
-        case SM_STATE_RAMP_CLOSE:   Handle_RampClose();  break;
-        case SM_STATE_RUN:          break;                /*    稳态全在 ISR, 这里没事干 */
+        case SM_STATE_RAMP_CLOSE:
+            /* 运行期不会继电器断路，不调 Relay_RunCheck2ms；函数实现仍保留 */
+            if (FAULT_ANY() == 0U)
+            {
+                Handle_RampClose();
+            }
+            break;
+        case SM_STATE_RUN:
+            break;                                        /*    闭环在 ISR；运行期不查继电器拒动 */
         default:
             SM_ForceInit(__disable_interrupts());         /*    状态值不对: 当拍回 INIT */
             break;

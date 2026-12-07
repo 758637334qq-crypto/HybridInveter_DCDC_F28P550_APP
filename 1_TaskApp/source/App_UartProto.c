@@ -254,7 +254,7 @@ static void sCmd00Run(const uint16_t *d)
 
     /* Byte7 控制位（协议 4.1.1）：
      * bit0 onoff | bit1 HotCMD | bit2~3 ReCharForce | bit4 standby
-     * bit5 phase | bit6 bClearFault | bit7 bStopReChar
+     * bit5 phase（0单相并联，1三相串联）| bit6 bClearFault | bit7 bStopReChar
      * SysCmd 先在局部变量拼好整字再一次写入：逐位域写是多次读改写，
      * 中间态可能被 2ms 状态机 / ZERO ISR 读到（如 onoff 已置 1 而放电使能未更新） */
     cmd.all               = CfgParam.SysCmd.all;   /* 保留本帧未涉及的位（CharDcdcOn/faultcmd 等） */
@@ -262,13 +262,20 @@ static void sCmd00Run(const uint16_t *d)
     sstBmsData.u16HotCmd          = (ctrl >> 1) & 0x01U;
     cmd.bit.ReCharForce   = (ctrl >> 2) & 0x03U;
     cmd.bit.standby       = (ctrl >> 4) & 0x01U;               /* 预留，暂时没有用（状态机不读这位） */
-    sstBmsData.u16Phase           = (ctrl >> 5) & 0x01U;       /* 预留：0单相 1三相 */
     cmd.bit.clearfaultcmd = (ctrl >> 6) & 0x01U;
     cmd.bit.ReCharDcdcOn  = ((ctrl >> 7) & 0x01U) ? 0U : 1U;   /* 预留，暂时没有用（bit7 禁止放电，控制层暂未接入） */
 
     /* 运行模式 mode（协议 4.1.2）：
      * bit0 TestCmd | bit1 BmsMode | bit2 bClearFault | bit3 bAdj | bit4 upboot，其余保留填 0 */
     cmd.bit.openTest = mode & 0x0001U;
+    /* 0单相=并联，1三相=串联：仅在关机模式（INIT 且 onoff=0、openTest=0）才允许更改 */
+    if ((RunState.state == SM_STATE_INIT) &&
+        (cmd.bit.onoffcmd == 0U) &&
+        (cmd.bit.openTest == 0U))
+    {
+        cmd.bit.runMode = (ctrl >> 5) & 0x01U;
+    }
+    sstBmsData.u16Phase   = cmd.bit.runMode;
     sstBmsData.u16BmsMode    = (mode >> 1) & 0x0001U;
     if ((mode & 0x0004U) != 0U)   /* mode.bit2 清故障与 Byte7.bit6 任一为 1 即清 */
     {

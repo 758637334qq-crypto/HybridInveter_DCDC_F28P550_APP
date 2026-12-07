@@ -10,12 +10,12 @@ void AppGpio_Init(void)
 
 void AppGpio_PowerSafeOff(void)
 {
-    GPIO_writePin(BOARD_GPIO_RELAY_BUS1P, 0U);
-    GPIO_writePin(BOARD_GPIO_RELAY_BUS1N, 0U);
-    GPIO_writePin(BOARD_GPIO_RELAY_BUS2P, 0U);
-    GPIO_writePin(BOARD_GPIO_RELAY_BUS2N, 0U);
+    GPIO_writePin(K_pre_gpio26, 0U);
+    GPIO_writePin(K_main_gpio55, 0U);
+    GPIO_writePin(K_ser_gpio11, 0U);
+    GPIO_writePin(K_parP_gpio33, 0U);
+    GPIO_writePin(K_parN_gpio60, 0U);
     GPIO_writePin(BOARD_GPIO_DRV_EN, 0U);
-    GPIO_writePin(BOARD_GPIO_SOFT_RLY, 0U);
 }
 
 void AppGpio_SafeOff(void)
@@ -25,18 +25,59 @@ void AppGpio_SafeOff(void)
     GPIO_writePin(BOARD_GPIO_FAN_CTRL, 0U);
 }
 
-void AppGpio_RelayBusSet(Uint16 on)
+/*------------------------------------------------------------------------------
+ * 函数：AppGpio_K_pre_gpio26_Set
+ * 说明：控制预充继电器脚（K_pre_gpio26，DR_SOFT_RLY，串预充电阻 R_pre）。
+ * 参数：on — 0=断开，非 0=吸合
+ * 返回：无
+ *----------------------------------------------------------------------------*/
+void AppGpio_K_pre_gpio26_Set(Uint16 on)
 {
-    Uint16 v = (on != 0U) ? 1U : 0U;
-    GPIO_writePin(BOARD_GPIO_RELAY_BUS1P, v);
-    GPIO_writePin(BOARD_GPIO_RELAY_BUS1N, v);
-    GPIO_writePin(BOARD_GPIO_RELAY_BUS2P, v);
-    GPIO_writePin(BOARD_GPIO_RELAY_BUS2N, v);
+    GPIO_writePin(K_pre_gpio26, (on != 0U) ? 1U : 0U);
 }
 
-void AppGpio_SoftRlySet(Uint16 on)
+/*------------------------------------------------------------------------------
+ * 函数：AppGpio_K_main_gpio55_Set
+ * 说明：控制主继电器脚（K_main_gpio55，DR_BUS+_RLY，旁路 K_pre + R_pre）。
+ * 参数：on — 0=断开，非 0=吸合
+ * 返回：无
+ *----------------------------------------------------------------------------*/
+void AppGpio_K_main_gpio55_Set(Uint16 on)
 {
-    GPIO_writePin(BOARD_GPIO_SOFT_RLY, (on != 0U) ? 1U : 0U);
+    GPIO_writePin(K_main_gpio55, (on != 0U) ? 1U : 0U);
+}
+
+/*------------------------------------------------------------------------------
+ * 函数：AppGpio_K_ser_gpio11_Set
+ * 说明：控制串联继电器脚（K_ser_gpio11，DR_BUS2-_RLY，连 BUS1- <-> BUS2+）。
+ * 参数：on — 0=断开，非 0=吸合
+ * 返回：无
+ *----------------------------------------------------------------------------*/
+void AppGpio_K_ser_gpio11_Set(Uint16 on)
+{
+    GPIO_writePin(K_ser_gpio11, (on != 0U) ? 1U : 0U);
+}
+
+/*------------------------------------------------------------------------------
+ * 函数：AppGpio_K_parP_gpio33_Set
+ * 说明：控制并联正继电器脚（K_parP_gpio33，DR_BUS2+_RLY，连总正 <-> BUS2+）。
+ * 参数：on — 0=断开，非 0=吸合
+ * 返回：无
+ *----------------------------------------------------------------------------*/
+void AppGpio_K_parP_gpio33_Set(Uint16 on)
+{
+    GPIO_writePin(K_parP_gpio33, (on != 0U) ? 1U : 0U);
+}
+
+/*------------------------------------------------------------------------------
+ * 函数：AppGpio_K_parN_gpio60_Set
+ * 说明：控制并联负继电器脚（K_parN_gpio60，DR_BUS1-_RLY，连 BUS1- <-> 总负）。
+ * 参数：on — 0=断开，非 0=吸合
+ * 返回：无
+ *----------------------------------------------------------------------------*/
+void AppGpio_K_parN_gpio60_Set(Uint16 on)
+{
+    GPIO_writePin(K_parN_gpio60, (on != 0U) ? 1U : 0U);
 }
 
 void AppGpio_DrvEnSet(Uint16 on)

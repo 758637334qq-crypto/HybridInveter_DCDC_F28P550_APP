@@ -73,7 +73,7 @@ typedef struct
 {
     uint16_t u16SocDPct;   /* 0x00 Byte0~1：SOC 0.1% */
     uint16_t u16HotCmd;    /* 0x00 Byte7 bit1：加热控制，0=关 1=开 */
-    uint16_t u16Phase;     /* 0x00 Byte7 bit5：相数选择，0=单相 1=三相（预留） */
+    uint16_t u16Phase;     /* 0x00 Byte7 bit5：0=单相（并联），1=三相（串联） */
     uint16_t u16BmsMode;   /* 0x00 mode bit1：BMS 模式，0=正常 1=BMS 模式 */
     uint16_t u16AdiMode;   /* 0x00 mode bit3：校准模式，1=进入校准 */
     uint16_t u16PackSum;   /* 0x05：电池包总数 */

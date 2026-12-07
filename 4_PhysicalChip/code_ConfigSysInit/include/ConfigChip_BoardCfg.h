@@ -21,13 +21,15 @@
 
 #define BOARD_SYSCLK_HZ     (150000000UL)
 
-/* 数字输出脚号（配置在 Board_InitDigitalOut；App 只 writePin） */
-#define BOARD_GPIO_RELAY_BUS1P  (55U)   /* DR_BUS+_RLY（Pin43） */
-#define BOARD_GPIO_RELAY_BUS1N  (60U)   /* DR_BUS1-_RLY（Pin44） */
-#define BOARD_GPIO_RELAY_BUS2P  (33U)   /* DR_BUS2+_RLY（Pin53） */
-#define BOARD_GPIO_RELAY_BUS2N  (11U)   /* DR_BUS2-_RLY（Pin52） */
+/* 继电器驱动脚号（角色名_gpioXX；配置在 Board_InitDigitalOut，App 只 writePin） */
+#define K_pre_gpio26            (26U)   /* 预充继电器：DR_SOFT_RLY（Pin58，串预充电阻 R_pre） */
+#define K_main_gpio55           (55U)   /* 主继电器：DR_BUS+_RLY（Pin43，旁路 K_pre + R_pre） */
+#define K_ser_gpio11            (11U)   /* 串联继电器：DR_BUS2-_RLY（Pin52，连 BUS1- <-> BUS2+） */
+#define K_parP_gpio33           (33U)   /* 并联正继电器：DR_BUS2+_RLY（Pin53，连总正 <-> BUS2+） */
+#define K_parN_gpio60           (60U)   /* 并联负继电器：DR_BUS1-_RLY（Pin44，连 BUS1- <-> 总负） */
+
+/* 其余数字输出脚号（配置在 Board_InitDigitalOut；App 只 writePin） */
 #define BOARD_GPIO_DRV_EN       (25U)   /* DR_DRV_EN（Pin57） */
-#define BOARD_GPIO_SOFT_RLY     (26U)   /* DR_SOFT_RLY（Pin58） */
 #define BOARD_GPIO_HEAT_PWM     (27U)   /* DR_HOT 1 kHz 软 PWM（Pin59） */
 #define BOARD_GPIO_HEAT_EN      (56U)   /* HOT-EN（Pin65） */
 #define BOARD_GPIO_I2C_WP       (52U)   /* I2C_WP（Pin11，EEPROM 写保护） */

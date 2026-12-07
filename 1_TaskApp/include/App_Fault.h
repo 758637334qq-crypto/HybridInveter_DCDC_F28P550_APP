@@ -15,8 +15,12 @@
  * ========================================================================== */
 
 /* ---- 慢保护阈值（5ms 判据，单位 V / A / W；*_REC 为迟滞恢复阈值）---- */
-#define FAULT_VBUS_OV              (530.0f)    /* 母线过压触发：VM > 阈值 */
-#define FAULT_VBUS_OV_REC          (490.0f)    /* 母线过压恢复（迟滞 40V） */
+#define FAULT_VBUS_OV_PAR          (500.0f)    /* 并联拓扑母线慢过压触发（单相机） [V] */
+#define FAULT_VBUS_OV_SER          (850.0f)    /* 串联拓扑母线慢过压触发（三相机） [V] */
+#define FAULT_VBUS_OV_HYST         (40.0f)     /* 母线慢过压迟滞（并 460 V / 串 810 V 恢复） [V] */
+/* 跟 stRelay.mode（Relay_Start 锁存的实际拓扑），不跟串口最新 runMode，避免错档。 */
+#define FAULT_VBUS_OV_THR()        ((stRelay.mode == (Uint16)RELAY_MODE_SERIES) ? FAULT_VBUS_OV_SER : FAULT_VBUS_OV_PAR)
+#define FAULT_VBUS_OV_REC_THR()    (FAULT_VBUS_OV_THR() - FAULT_VBUS_OV_HYST)
 #define FAULT_VBUS_UV              (350.0f)    /* 母线欠压触发：VM < 阈值 */
 #define FAULT_VBUS_SHORT           (50.0f)     /* 短路判据：母线电压跌落门限 */
 #define FAULT_VBUS_SHORT_RAMP_MIN  (80.0f)     /* 斜坡电压给定超过此值才判母线短路 */
@@ -29,15 +33,20 @@
 #define FAULT_I_STUCK              (1.0f)      /* 关断电流异常门限：停机后 100ms 滤波电流 */
 
 /* ---- 快保护阈值（Fault_FastProtect 在 ISR 中判据，通道 0/1 共用）---- */
-#define FAULT_FAST_OV              (530.0f)              /* 母线快过压触发：VM > 阈值 */
-#define FAULT_FAST_OV_REC          (FAULT_FAST_OV - 20.0f) /* 快过压恢复：触发阈值 -20V */
+#define FAULT_FAST_OV_PAR          (530.0f)    /* 并联拓扑母线快过压触发 [V] */
+#define FAULT_FAST_OV_SER          (880.0f)    /* 串联拓扑母线快过压触发 [V] */
+#define FAULT_FAST_OV_HYST         (20.0f)     /* 快过压迟滞（并 510 V / 串 860 V 恢复） [V] */
+#define FAULT_FAST_OV_THR()        ((stRelay.mode == (Uint16)RELAY_MODE_SERIES) ? FAULT_FAST_OV_SER : FAULT_FAST_OV_PAR)
+#define FAULT_FAST_OV_REC_THR()    (FAULT_FAST_OV_THR() - FAULT_FAST_OV_HYST)
 #define FAULT_CH_OC                (28.0f)               /* 单通道过流触发：|I| > 阈值 */
 #define FAULT_CH_OC_REC            (FAULT_CH_OC - 5.0f)  /* 单通道过流恢复（迟滞 5A） */
 #define FAULT_CH_IMB_A             (2.0f)                /* 不平衡判据：电流绝对下限 */
 #define FAULT_CH_IMB_RATIO         (0.30f)               /* 不平衡判据：|I0-I1| 相对 |I0+I1| 的比例 */
 
 /* ---- CMPSS 分路恢复条件（各路独立连续 FAULT_N_CMPSS_REC 拍，见 Fault_CmpssRecTick）---- */
-#define FAULT_CMPSS_V_REC          (400.0f)    /* 母线过压跳闸恢复：VM < 400V */
+#define FAULT_CMPSS_V_REC_PAR      (400.0f)    /* 并联拓扑 CMPSS1 过压跳闸恢复：VM < 400 V */
+#define FAULT_CMPSS_V_REC_SER      (750.0f)    /* 串联拓扑 CMPSS1 过压跳闸恢复：VM < 750 V */
+#define FAULT_CMPSS_V_REC_THR()    ((stRelay.mode == (Uint16)RELAY_MODE_SERIES) ? FAULT_CMPSS_V_REC_SER : FAULT_CMPSS_V_REC_PAR)
 #define FAULT_CMPSS_I_REC          (20.0f)     /* 通道过流跳闸恢复：|I| < 20A */
 
 /* ---- 慢保护去抖拍数（1 拍 = 5ms；带 _REC 的为恢复拍数）---- */
@@ -75,6 +84,8 @@ typedef char RetryWinCheck_t[((FAULT_N_SHORT_LOCK_WIN <= 65535U) &&
 #define FAULT_BAT_UV_REC_V         (21.0f)    /* 欠压恢复：须高于门槛，留回差 */
 #define FAULT_N_BAT_UV             (4U)       /* 4 拍 = 20ms */
 #define FAULT_N_BAT_UV_REC         (1000U)    /* 1000 拍，约 5s */
+#define FAULT_N_MODE_OV            (4U)       /* 模式电压保护触发 4 拍 = 20ms */
+#define FAULT_N_MODE_OV_REC        (2000U)    /* 模式电压保护恢复 2000 拍 = 10s */
 
 /* ---- 快保护拍数（Fault_FastProtect 在 ISR 中调用，1 拍 = ISR 周期；
  *      FAST_REC_N 例外：用于 5ms 恢复任务）---- */
@@ -105,7 +116,8 @@ typedef enum
     FAULT_BIT_CMPSS_IDD1_OCP,    /* bit8  CMPSS 硬件跳闸：通道 0 过流（正/负向共用） */
     FAULT_BIT_CMPSS_IDD2_OCP,    /* bit9  CMPSS 硬件跳闸：通道 1 过流（正/负向共用） */
     FAULT_BIT_SOFT_TO,           /* bit10 软起超时（本态连续 50s 未收敛；对齐 Anker uPre_Tim_ov） */
-    FAULT_BIT_BAT_UV             /* bit11 电池欠压 */
+    FAULT_BIT_BAT_UV,            /* bit11 电池欠压 */
+    FAULT_BIT_MODE_OV            /* bit12 模式电压保护（按串/并门槛判内部余电或并联外部超限） */
 } FaultBit_e;
 
 typedef enum

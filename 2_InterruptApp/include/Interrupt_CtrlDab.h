@@ -28,7 +28,7 @@
  * 比较沿越过周期沿，桥臂恒通并与互补臂重叠直通。浮点常量不能 #if，
  * 断言在 Interrupt_CtrlDab.c 用整数源（_MILLI）做编译期检查。 */
 #define DAB_LV_DUTY_HARD_MAX    (0.5f)
-#define DAB_HV_DUTY_HARD_MAX    (1.0f)
+#define DAB_HV_DUTY_HARD_MAX    (0.7f)
 
 /*==============================================================================
  * 三、放电开环分段映射（u ∈ [0,1] → HV / LV 占空比）
